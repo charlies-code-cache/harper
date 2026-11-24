@@ -203,8 +203,23 @@ export default class GoogleDocsBridgeClient {
 			}, this.requestTimeoutMs);
 
 			this.pending.set(requestId, { resolve, reject, timeoutId });
-			this.documentRef.dispatchEvent(new CustomEvent(EVENT_REQUEST, { detail: requestMessage }));
+			this.documentRef.dispatchEvent(
+				new CustomEvent(EVENT_REQUEST, { detail: this.toPageObject(requestMessage) }),
+			);
 		});
+	}
+
+	/**
+	 * Firefox does not let page scripts read objects created by a content script, so the bridge in
+	 * the page would see an unreadable request. Clone the message into the page there. Other
+	 * browsers share plain event details as-is.
+	 */
+	private toPageObject<T>(message: T): T {
+		const { cloneInto } = globalThis as {
+			cloneInto?: (value: T, target: object) => T;
+		};
+		const pageWindow = this.documentRef.defaultView;
+		return cloneInto && pageWindow ? cloneInto(message, pageWindow) : message;
 	}
 
 	private onResponse(event: Event) {
