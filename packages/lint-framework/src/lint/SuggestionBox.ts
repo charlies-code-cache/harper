@@ -10,6 +10,11 @@ import type { UnpackedLint, UnpackedSuggestion } from './unpackLint';
 const settingsIconSvg = icon(faSliders).html.join('');
 const PANEL_GAP = 6;
 const VIEWPORT_MARGIN = 8;
+/** Lint kinds whose problem text is a word the user may want in their dictionary, as in Harper Desktop. */
+const SPELLING_KINDS: ReadonlySet<string> = new Set(['Eggcorn', 'Malapropism', 'Spelling', 'Typo']);
+/** Outline lightbulb, matching the tip icon Harper Desktop draws. */
+const lightbulbSvg =
+	'<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18v-2a6 6 0 1 1 6 0v2z"/><path d="M10 21h4"/></svg>';
 
 /** Saved cursor restore function, captured only when the popup first steals focus. */
 let savedRestore: (() => void) | null = null;
@@ -65,8 +70,9 @@ function clamp(value: number, min: number, max: number) {
 }
 
 /**
- * Position the list at the clicked highlight and anchor the flyout to the list,
- * independently of the selected row or list scroll position.
+ * Position the list at the clicked highlight and the flyout beside it.
+ * When the panels sit side by side, the flyout's top moves down by `rowOffset`, the distance
+ * from the list's top to the selected row, like Harper Desktop's suggestion popup.
  * Inputs and outputs are CSS pixels. Panel sizes are measured, not estimated from
  * message length. On narrow viewports, stack the panels instead of clipping them.
  */
@@ -75,6 +81,7 @@ function popupPosition(
 	viewport: { width: number; height: number },
 	list: { width: number; height: number },
 	flyout: { width: number; height: number },
+	rowOffset: number,
 ) {
 	const margin = VIEWPORT_MARGIN;
 	const stacked = list.width + PANEL_GAP + flyout.width + margin * 2 > viewport.width;
@@ -94,7 +101,7 @@ function popupPosition(
 	const flyoutLeft = stacked ? 0 : opensLeft ? -flyout.width - PANEL_GAP : list.width + PANEL_GAP;
 	const flyoutTop = stacked
 		? top + list.height + PANEL_GAP
-		: clamp(top, margin, viewport.height - flyout.height - margin);
+		: clamp(top + rowOffset, margin, viewport.height - flyout.height - margin);
 
 	return { top, left, flyoutLeft, flyoutTop: flyoutTop - top, flipped, opensLeft };
 }
@@ -141,6 +148,7 @@ function popupHook(props: Parameters<typeof SuggestionBox>[0], refocusClose: () 
 				{ width: window.innerWidth, height: window.innerHeight },
 				{ width: list.offsetWidth, height: list.offsetHeight },
 				{ width: flyout.offsetWidth, height: flyout.offsetHeight },
+				selectedRowOffset(list, props.selectedIndex),
 			);
 			node.style.top = `${position.top}px`;
 			node.style.left = `${position.left}px`;
@@ -148,6 +156,10 @@ function popupHook(props: Parameters<typeof SuggestionBox>[0], refocusClose: () 
 			flyout.style.top = `${position.flyoutTop}px`;
 			node.style.transformOrigin = `${position.flipped ? 'bottom' : 'top'} ${position.opensLeft ? 'right' : 'left'}`;
 			node.style.visibility = 'visible';
+			// Only later moves slide; the first placement must not animate from the corner.
+			requestAnimationFrame(() => {
+				if (node.isConnected) node.dataset.placed = 'true';
+			});
 		};
 		const frame = requestAnimationFrame(() => {
 			if (!node.isConnected) return;
@@ -176,6 +188,18 @@ function popupHook(props: Parameters<typeof SuggestionBox>[0], refocusClose: () 
 			window.removeEventListener('keydown', onEscape);
 		};
 	});
+}
+
+/**
+ * Distance from the list's top edge to the top of the selected row, ignoring the list's scroll
+ * position. It never goes past the last row position that fits in the list, so the flyout
+ * stays beside the list.
+ */
+function selectedRowOffset(list: HTMLElement, index: number): number {
+	const row = list.querySelector<HTMLElement>(`#harper-suggestion-${index}`);
+	if (!row) return 0;
+	const offset = list.clientTop + row.offsetTop;
+	return Math.max(0, Math.min(offset, list.offsetHeight - list.clientTop - row.offsetHeight));
 }
 
 function focusRow(root: HTMLElement, index: number) {
@@ -232,8 +256,19 @@ function hintDrawer(hint: string | null): VNode | undefined {
 		{ className: 'harper-hint-drawer', attributes: { role: 'note', 'aria-live': 'polite' } },
 		[
 			h('div', { className: 'harper-hint-content' }, [
-				h('div', { className: 'harper-hint-icon', attributes: { 'aria-hidden': 'true' } }, '💡'),
-				h('div', {}, [h('div', { className: 'harper-hint-title' }, 'Tip'), h('div', {}, hint)]),
+				h('div', { className: 'harper-hint-heading' }, [
+					h(
+						'span',
+						{
+							className: 'harper-hint-icon',
+							innerHTML: lightbulbSvg,
+							attributes: { 'aria-hidden': 'true' },
+						},
+						[],
+					),
+					h('span', { className: 'harper-hint-title' }, 'Tip'),
+				]),
+				h('div', { className: 'harper-hint-body' }, hint),
 			]),
 		],
 	);
@@ -320,7 +355,7 @@ function flyoutPanel(
 						}),
 					]
 				: []),
-			...(lint.lint_kind === 'Spelling' && actions.addToUserDictionary
+			...(SPELLING_KINDS.has(lint.lint_kind) && actions.addToUserDictionary
 				? [
 						button('', () => runAndClose(() => actions.addToUserDictionary!([lint.problem_text])), {
 							title: 'Add word to user dictionary',
@@ -334,7 +369,7 @@ function flyoutPanel(
 	if (actions.setRuleEnabled && box.rule) {
 		children.push(
 			button(
-				`Disable rule ${box.rule}`,
+				'Disable this rule',
 				() => runAndClose(() => actions.setRuleEnabled!(box.rule, false)),
 				{
 					className: 'harper-disable',
@@ -426,6 +461,7 @@ function styleTag(kind: LintKind) {
 }
 .harper-container { position:relative; width:min(210px, calc(100vw - 16px)); padding:4px 0; }
 .harper-flyout { position:absolute; width:min(190px, calc(100vw - 16px)); overflow-x:hidden; }
+.harper-popup[data-placed] .harper-flyout { transition:top 150ms cubic-bezier(0,0,0.2,1); }
 .harper-row {
  display:flex; align-items:center; gap:8px; height:30px; width:100%;
  padding:0 8px 0 10px; border:0; background:transparent; text-align:left;
@@ -464,10 +500,12 @@ function styleTag(kind: LintKind) {
 .harper-report-link { display:block; margin:8px 10px; background:none; border:none; padding:0; color:#0969da; font-size:13px; font-weight:600; }
 .harper-report-link:hover { text-decoration:underline; }
 .harper-popup button:focus-visible { outline:2px solid #0969da; outline-offset:-2px; }
-.harper-hint-drawer { margin-top:6px; border-top:1px solid #eaeef2; background:#f6f8fa; color:#3e4c59; border-radius:0 0 6px 6px; }
-.harper-hint-content { display:flex; gap:8px; align-items:flex-start; padding:8px 10px; font-size:13px; line-height:18px; }
-.harper-hint-icon { flex:0 0 auto; width:18px; height:18px; border-radius:50%; background:#fff3c4; color:#7c5e10; display:flex; align-items:center; justify-content:center; font-weight:700; }
-.harper-hint-title { font-weight:600; margin-right:6px; color:#1f2328; }
+.harper-hint-drawer { margin-bottom:-4px; border-top:1px solid #eaeef2; background:#f6f8fa; }
+.harper-hint-content { padding:10px; font-size:13px; line-height:18px; }
+.harper-hint-heading { display:flex; align-items:center; gap:6px; margin-bottom:6px; color:#1f2328; }
+.harper-hint-icon, .harper-hint-icon svg { display:block; width:14px; height:14px; flex:0 0 auto; }
+.harper-hint-title { font-weight:700; }
+.harper-hint-body { color:#57606a; }
 .fade-in { animation:fadeIn 100ms ease-in-out; }
 @keyframes fadeIn { from { opacity:0; transform:scale(0.95); } to { opacity:1; transform:scale(1); } }
 @media (max-width:421px) {
@@ -475,11 +513,11 @@ function styleTag(kind: LintKind) {
 }
 @media (prefers-reduced-motion:reduce) {
  .fade-in { animation:none; }
- .harper-row, .harper-btn { transition:none; }
+ .harper-row, .harper-btn, .harper-popup[data-placed] .harper-flyout { transition:none; }
  .harper-btn:active { transform:none; }
 }
 @media (prefers-color-scheme:dark) {
- .harper-popup, .harper-row-label, .harper-hint-title { color:#e6edf3; }
+ .harper-popup, .harper-row-label, .harper-hint-heading { color:#e6edf3; }
  .harper-container, .harper-flyout { background:#0d1117; border-color:#30363d; box-shadow:0 4px 12px rgba(1,4,9,0.85); }
  .harper-body, .harper-footer-row, .harper-close-btn { color:#8b949e; }
  .harper-body code { background:#1f2d3d; color:#c9d1d9; }
@@ -489,8 +527,8 @@ function styleTag(kind: LintKind) {
  .harper-btn:hover { filter:brightness(1.15); }
  .harper-dismiss { background:#4b4b4b; color:#ffffff; }
  .harper-disable, .harper-list-footer, .harper-hint-drawer { border-top-color:#30363d; }
- .harper-hint-drawer { background:#151b23; color:#9aa4af; }
- .harper-hint-icon { background:#3a2f0b; color:#f2cc60; }
+ .harper-hint-drawer { background:#151b23; }
+ .harper-hint-body { color:#8b949e; }
  .harper-report-link { color:#58a6ff; }
  .harper-popup button:focus-visible { outline-color:#58a6ff; }
 }
