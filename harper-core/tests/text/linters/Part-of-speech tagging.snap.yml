@@ -20,7 +20,7 @@ Message: |
 
 
 
-Lint:    Capitalization (127 priority)
+Lint:    Capitalization (31 priority)
 Message: |
        8 | In corpus linguistics, part-of-speech tagging (POS tagging or PoS tagging or
          |                                                               ^~~ This word's canonical spelling is all-caps.
@@ -93,7 +93,7 @@ Suggest:
 
 
 
-Lint:    Spelling (63 priority)
+Lint:    Spelling (32 priority)
 Message: |
       75 | as Inuit languages may be virtually impossible. At the other extreme, Petrov et
          |                                                                       ^~~~~~ Did you mean to spell `Petrov` this way?
@@ -105,7 +105,7 @@ Suggest:
 
 
 
-Lint:    Spelling (63 priority)
+Lint:    Spelling (32 priority)
 Message: |
       75 | as Inuit languages may be virtually impossible. At the other extreme, Petrov et
          |                                                                              ^~~
@@ -116,15 +116,15 @@ Suggest:
 
 
 
-Lint:    Spelling (63 priority)
+Lint:    Spelling (32 priority)
 Message: |
       98 | and corrected by hand, and later users sent in errata so that by the late 70s
          |                                                                             ^ Did you mean to spell `s` this way?
       99 | the tagging was nearly perfect (allowing for some cases on which even human
 Suggest:
+  - Replace with: “U”
   - Replace with: “so”
-  - Replace with: “as”
-  - Replace with: “is”
+  - Replace with: “us”
 
 
 
@@ -232,14 +232,14 @@ Message: |
 
 
 
-Lint:    Spelling (63 priority)
+Lint:    Spelling (32 priority)
 Message: |
      166 | dissertation at Brown University included analyses of the specific error types,
          |                                           ^~~~~~~~ Did you mean to spell `analyses` this way?
      167 | probabilities, and other related data, and replicated his work for Greek, where
 Suggest:
-  - Replace with: “analyzes”
   - Replace with: “analysis”
+  - Replace with: “analyzes”
   - Replace with: “analysts”
 
 

@@ -29,8 +29,25 @@ impl Integration {
             .into_iter()
             .map(|bundle_id| Integration {
                 bundle_id: bundle_id.to_string(),
-                enabled: true,
+                // Onboarding teaches users to enable integrations by enabling TextEdit,
+                // so it starts disabled while the other curated integrations start enabled.
+                enabled: bundle_id != "com.apple.TextEdit",
             })
             .collect()
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::Integration;
+
+    /// Harper Plus never ships a Telegram integration (upstream 3.2.0 enables one by default).
+    #[test]
+    fn telegram_is_not_curated() {
+        assert!(
+            !Integration::curated_integrations()
+                .iter()
+                .any(|integration| integration.bundle_id.contains("Telegram"))
+        );
     }
 }
