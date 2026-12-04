@@ -14,8 +14,12 @@ import { wordDiff } from './wordDiff';
  * still uses `diagnosticNode`, like Obsidian's lint panel (`renderDiagnostic`).
  */
 
-/** The harper+ AI rewrite section of a card: shown under the suggestions and in "See more". */
-export type AiCardSection = { primary: Node; more: Node | null };
+/**
+ * The harper+ AI rewrite section of a card: shown under the suggestions and in "See more".
+ * `replacesSuggestions` (AI findings) drops the plain suggestion rows and shows the message up
+ * top, like Obsidian's finding diagnostics, which have no actions.
+ */
+export type AiCardSection = { primary: Node; more: Node | null; replacesSuggestions?: boolean };
 
 /** Source spans of the sentence an AI card rewrites and of its edited words. */
 export type ActiveHighlight = {
@@ -274,9 +278,9 @@ export function cardNode(
 	ai: AiCardSection | null = null,
 ): VNode {
 	const lint = box.lint;
-	const suggestions = lint.suggestions.slice(0, 3);
+	const suggestions = ai?.replacesSuggestions ? [] : lint.suggestions.slice(0, 3);
 	const message = h('div', { className: 'hp-card-message', innerHTML: lint.message_html }, []);
-	const showMessageNow = lint.suggestions.length === 0;
+	const showMessageNow = suggestions.length === 0;
 
 	const moreChildren: VNode[] = [];
 	if (!showMessageNow) moreChildren.push(message);

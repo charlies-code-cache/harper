@@ -1,5 +1,5 @@
 import type { Priority, Status } from '@hp-ai/AiEngine';
-import { type RewriteEngine, renderRewriteSection } from '@hp-ai/aiUi';
+import { goalHeading, type RewriteEngine, renderRewriteSection } from '@hp-ai/aiUi';
 import { wordDiff } from '@hp-ai/diff';
 import { type FindingType, findingLabel, goalKey, type RewriteGoal } from '@hp-ai/prompts';
 import { type AiSettings, withAiDefaults } from '@hp-ai/settings';
@@ -88,13 +88,28 @@ function escapeHtml(s: string): string {
 	);
 }
 
+/** AI findings by id, for their cards; refreshed by every scan. */
+const findingsById = new Map<string, WireFinding>();
+
+/** The rewrite goal for a finding's card (Obsidian's `findingGoal`). */
+function findingGoal(f: WireFinding): RewriteGoal {
+	return { kind: 'finding', findingType: f.type, reason: f.reason };
+}
+
+/** Same title and message as Obsidian's `findingToDiagnostic`. */
 function findingToLint(f: WireFinding, text: string): UnpackedLint {
+	findingsById.set(f.id, f);
+	// The scan already wrote a correction, so the card shows it without a second call (as AiEngine does).
+	const key = rewriteKey(f.quote, findingGoal(f));
+	if (!rewriteCache.has(key)) rewriteCache.set(key, { state: 'ready', value: [f.fix] });
+	const message =
+		f.reason.length > 0 ? f.reason : `Possible ${findingLabel(f.type).toLowerCase()} issue.`;
 	return {
 		span: { start: f.from, end: f.to },
-		message_html: `<p>${escapeHtml(f.reason || findingLabel(f.type))}</p>`,
+		message_html: `<p>${escapeHtml(message)}</p>`,
 		problem_text: f.quote,
 		lint_kind: FINDING_KIND[f.type],
-		lint_kind_pretty: `AI: ${findingLabel(f.type)}`,
+		lint_kind_pretty: goalHeading(findingGoal(f)),
 		suggestions: [{ kind: SuggestionKind.Replace, replacement_text: f.fix }],
 		context_hash: AI_HASH_PREFIX + f.id,
 		source: text,
@@ -330,28 +345,61 @@ export function aiCardSection(
 ): AiCardSection | null {
 	const lint = box.lint;
 	const applyAt = box.applyAt;
-	if (!applyAt || !wantsRewrites(lint, box.rule)) return null;
-	const { job, span } = jobFor(lint);
-	const target = { from: span.start, to: span.end, text: job.target, context: job.context };
+	if (!applyAt || !settings.enabled) return null;
 	const apply = (from: number, to: number, text: string) => {
 		void Promise.resolve(applyAt({ start: from, end: to }, text)).catch(console.error);
 		return true;
 	};
-	return renderRewriteSection({
+	const common = {
 		engine: proxyEngine,
 		settings,
-		goal: { kind: 'fix', problem: job.problem },
 		showTones: settings.toneRewrites,
-		primary: lint.suggestions.length === 0,
 		focus: null,
-		resolve: () => target,
-		apply: (t, text) => apply(t.from, t.to, text),
-		applyRange: (from, to, _expected, text) => apply(from, to, text),
-		highlight: (_dom, sentence, words) =>
+		apply: (t: { from: number; to: number }, text: string) => apply(t.from, t.to, text),
+		applyRange: (from: number, to: number, _expected: string, text: string) =>
+			apply(from, to, text),
+		highlight: (
+			_dom: HTMLElement,
+			sentence: { from: number; to: number },
+			words: { from: number; to: number }[],
+		) =>
 			onHighlight({
 				sentence: { start: sentence.from, end: sentence.to },
 				words: words.map((w) => ({ start: w.from, end: w.to })),
 			}),
 		onResize,
+	};
+
+	if (box.rule.startsWith(AI_RULE_PREFIX)) {
+		const f = findingsById.get(lint.context_hash.slice(AI_HASH_PREFIX.length));
+		if (!f) return null;
+		// Obsidian's finding card: the flagged words are the target, the rest of the sentence frames them.
+		const at = sourceSpan(lint);
+		const around = sentenceAround(lint.source, at.start, at.end);
+		const line = lineAround(lint.source, at.start);
+		const target = {
+			from: at.start - at.delta,
+			to: at.end - at.delta,
+			text: f.quote,
+			context: lint.source.slice(line.from, line.to),
+			lead: lint.source.slice(Math.min(around.from, at.start), at.start),
+			trail: lint.source.slice(at.end, Math.max(around.to, at.end)),
+		};
+		const section = renderRewriteSection({
+			...common,
+			goal: findingGoal(f),
+			resolve: () => target,
+		});
+		return section && { ...section, replacesSuggestions: true };
+	}
+
+	if (!wantsRewrites(lint, box.rule)) return null;
+	const { job, span } = jobFor(lint);
+	const target = { from: span.start, to: span.end, text: job.target, context: job.context };
+	return renderRewriteSection({
+		...common,
+		goal: { kind: 'fix', problem: job.problem },
+		primary: lint.suggestions.length === 0,
+		resolve: () => target,
 	});
 }
