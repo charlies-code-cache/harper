@@ -4,6 +4,7 @@ import {
 	type RewriteEngine,
 	renderRewriteSection,
 	rewriteClusters,
+	toneSummary,
 } from '@hp-ai/aiUi';
 import { wordDiff } from '@hp-ai/diff';
 import { type FindingType, findingLabel, goalKey, type RewriteGoal } from '@hp-ai/prompts';
@@ -16,6 +17,7 @@ import type {
 	AiRewriteSection,
 	IgnorableLintBox,
 	ProviderLintOptions,
+	ToneBadge,
 	UnpackedLint,
 	UnpackedLintGroups,
 } from 'lint-framework';
@@ -578,5 +580,97 @@ export function aiCardSection(
 		primary: lint.suggestions.length === 0,
 		focus: focusFor(lint),
 		resolve: () => target,
+	});
+}
+
+// ---------- Tone detection ----------
+
+/** The editable a tone check reads: a textarea or the outermost contenteditable host. */
+function toneField(target: EventTarget | null): HTMLElement | null {
+	if (target instanceof HTMLTextAreaElement) return target;
+	let el =
+		target instanceof HTMLElement ? target : ((target as Node | null)?.parentElement ?? null);
+	if (!el?.isContentEditable) return null;
+	while (el.parentElement?.isContentEditable) el = el.parentElement;
+	return el;
+}
+
+function fieldText(el: HTMLElement): string {
+	return el instanceof HTMLTextAreaElement ? el.value : el.innerText;
+}
+
+/**
+ * Obsidian's tone status bar item for the open note, for the text field being written in: checks
+ * the tone 4 s after typing stops (500 ms after focusing a field), shows "Tone: ..." while the
+ * model works and the top tones once it answers. Off with "Tone detection" or the AI switch.
+ */
+export function watchTone(show: (badge: ToneBadge | null) => void) {
+	let field: HTMLElement | null = null;
+	let timer: ReturnType<typeof setTimeout> | null = null;
+
+	const detect = async () => {
+		if (field == null || !field.isConnected) return;
+		if (!settings.enabled || !settings.toneDetection) {
+			show(null);
+			return;
+		}
+		const body = fieldText(field)
+			.replace(/^---\n[\s\S]*?\n---\n/, '')
+			.trim();
+		if (body.split(/\s+/).length < 12) {
+			show(null);
+			return;
+		}
+		const domain = window.location.hostname.replace(/^www\./, '');
+		const res = await send({ kind: 'aiTone', domain, text: body });
+		const status = res?.kind === 'aiTone' ? res.status : null;
+		// Not allowed right now (battery, site off): leave the item as it is, like Obsidian.
+		if (status == null || status.state === 'error') return;
+		if (status.state === 'pending') {
+			show({ text: 'Tone: ...' });
+			return;
+		}
+		const t = status.value;
+		show({
+			text: `Tone: ${toneSummary(t.tones, t.formality)}`,
+			title: t.summary,
+			details: `Tone: ${t.tones.join(', ') || 'unclear'}\nFormality: ${t.formality}\nConfidence: ${t.confidence}\n${t.summary}\n\nTo change it, open a suggestion and use "Change the tone".`,
+		});
+	};
+
+	const schedule = (el: HTMLElement, delay: number) => {
+		field = el;
+		if (timer) clearTimeout(timer);
+		if (!settings.enabled || !settings.toneDetection) {
+			show(null);
+			return;
+		}
+		timer = setTimeout(() => void detect(), delay);
+	};
+
+	document.addEventListener(
+		'input',
+		(e) => {
+			const el = toneField(e.target);
+			if (el) schedule(el, 4000);
+		},
+		true,
+	);
+	document.addEventListener(
+		'focusin',
+		(e) => {
+			const el = toneField(e.target);
+			if (el && el !== field) schedule(el, 500);
+		},
+		true,
+	);
+	chrome.runtime.onMessage.addListener((msg: AiResponse | undefined) => {
+		if (msg?.kind === 'aiToneChanged') void detect();
+	});
+	chrome.storage.onChanged.addListener((changes, area) => {
+		if (area !== 'local' || !(AI_SETTINGS_KEY in changes)) return;
+		const next = withAiDefaults(changes[AI_SETTINGS_KEY].newValue);
+		if (!next.enabled || !next.toneDetection) show(null);
+		else if (field) schedule(field, 500);
 	});
 }

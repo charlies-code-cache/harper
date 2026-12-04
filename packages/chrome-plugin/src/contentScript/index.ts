@@ -6,16 +6,17 @@ import {
 	leafNodes,
 	type UnpackedLint,
 } from 'lint-framework';
-import isSubstack from '../isSubstack';
-import isWordPress from '../isWordPress';
 import {
 	aiCardSection,
 	aiRewriteSection,
 	disableAiRule,
 	ignoreAiFinding,
 	onAiFindingsChanged,
+	watchTone,
 	withAiLints,
 } from '../ai/contentAi';
+import isSubstack from '../isSubstack';
+import isWordPress from '../isWordPress';
 import ProtocolClient from '../ProtocolClient';
 import { getUiSettings, onStorageKeysChanged, UI_SETTINGS_DEFAULTS } from '../uiSettings';
 import { createGoogleDocsBridgeSync, isGoogleDocsPage } from './googleDocs';
@@ -75,6 +76,7 @@ onAiFindingsChanged(
 	() => fw.update(),
 	() => fw.isCardOpen(),
 );
+watchTone((tone) => fw.setTone(tone));
 
 /** An empty or invalid mask checks everything, rather than failing the whole lint. */
 function validMask(mask: string): string | undefined {

@@ -19,13 +19,17 @@ ${OBSIDIAN_THEME_CSS}
 .harper-ep, .harper-ep * { box-sizing:border-box; }
 .harper-ep { font-family:var(--harper-font); font-size:14px; line-height:1.5; color:var(--harper-text); text-align:left; }
 .harper-ep button { font:inherit; color:inherit; }
+.harper-dock { position:fixed; right:24px; bottom:24px; z-index:4999; display:flex; align-items:center; gap:8px; }
 .harper-launcher {
- position:fixed; right:24px; bottom:24px; z-index:4999; pointer-events:auto;
+ pointer-events:auto;
  display:flex; align-items:center; gap:6px; height:40px; padding:0 12px 0 10px;
  border:1px solid var(--harper-border); border-radius:20px; background:var(--harper-bg);
  box-shadow:var(--harper-shadow); cursor:pointer;
 }
 .harper-launcher:hover { background:var(--harper-button); }
+.harper-tone { pointer-events:auto; height:28px; padding:0 10px; border:1px solid var(--harper-border); border-radius:14px; background:var(--harper-bg); box-shadow:var(--harper-shadow); font-size:12px; color:var(--harper-muted); cursor:pointer; white-space:nowrap; }
+.harper-tone:hover { background:var(--harper-button); color:var(--harper-text); }
+.harper-tone-details { position:absolute; right:0; bottom:calc(100% + 8px); width:max-content; max-width:min(320px, calc(100vw - 48px)); pointer-events:auto; padding:10px 12px; border:1px solid var(--harper-border); border-radius:8px; background:var(--harper-bg); box-shadow:var(--harper-shadow); font-size:13px; white-space:pre-line; cursor:pointer; }
 .harper-launcher svg, .harper-panel-title svg { display:block; fill:var(--harper-bg); color:var(--harper-text); }
 .harper-count { min-width:22px; height:22px; padding:0 6px; border-radius:11px; background:#EE4266; color:#fff; font-size:12px; font-weight:700; line-height:22px; text-align:center; }
 .harper-count.harper-clear { background:#0EAD69; }
@@ -65,6 +69,9 @@ ${OBSIDIAN_THEME_CSS}
 ${DIAGNOSTIC_CSS}
 `;
 
+/** Obsidian's tone status bar item: the label, its tooltip, and the text its click shows. */
+export type ToneBadge = { text: string; title?: string; details?: string };
+
 /** Summary line text: what the fix will do to the flagged word. */
 function fixSummary(box: IgnorableLintBox): { replaced: boolean; fix: string | null } {
 	const first = box.lint.suggestions[0];
@@ -91,6 +98,9 @@ export default class ErrorPanel {
 	private expandedKey: string | null = null;
 	private hoverKey: string | null = null;
 	private filter: LintKind | 'all' = 'all';
+	private tone: ToneBadge | null = null;
+	private toneDetailsOpen = false;
+	private toneDetailsTimer: ReturnType<typeof setTimeout> | null = null;
 	private renderBox: RenderBox;
 	private readonly actions: LintCardActions;
 	private readonly handlers: () => DiagnosticHandlers;
@@ -118,6 +128,67 @@ export default class ErrorPanel {
 	public setEnabled(enabled: boolean) {
 		this.enabled = enabled;
 		this.render();
+	}
+
+	/** Show (or hide, with null) the tone of the field being written in, beside the launcher. */
+	public setTone(tone: ToneBadge | null) {
+		this.tone = tone;
+		if (tone?.details == null) this.closeToneDetails();
+		this.render();
+	}
+
+	private closeToneDetails() {
+		this.toneDetailsOpen = false;
+		if (this.toneDetailsTimer) clearTimeout(this.toneDetailsTimer);
+		this.toneDetailsTimer = null;
+	}
+
+	/** Obsidian shows the details in a Notice for 12 s when the status bar item is clicked. */
+	private openToneDetails() {
+		this.closeToneDetails();
+		this.toneDetailsOpen = true;
+		this.toneDetailsTimer = setTimeout(() => {
+			this.closeToneDetails();
+			this.render();
+		}, 12000);
+		this.render();
+	}
+
+	private toneNodes(): VNode[] {
+		const tone = this.tone;
+		if (tone == null) return [];
+		const nodes: VNode[] = [];
+		if (this.toneDetailsOpen && tone.details) {
+			nodes.push(
+				h(
+					'div',
+					{
+						className: 'harper-tone-details',
+						onmousedown: (e: MouseEvent) => e.preventDefault(),
+						onclick: () => {
+							this.closeToneDetails();
+							this.render();
+						},
+					},
+					tone.details,
+				),
+			);
+		}
+		nodes.push(
+			h(
+				'button',
+				{
+					type: 'button',
+					className: 'harper-tone',
+					title: tone.title ?? '',
+					// Like a status bar item, clicking it leaves the caret in the field.
+					onmousedown: (e: MouseEvent) => e.preventDefault(),
+					onclick: () => this.openToneDetails(),
+				},
+				tone.text,
+			),
+		);
+		return nodes;
 	}
 
 	public update(boxes: IgnorableLintBox[]) {
@@ -447,7 +518,9 @@ export default class ErrorPanel {
 		const showLauncher = this.enabled && !this.panelOpen && (count > 0 || isDocs);
 		const children: VNode[] = [];
 		if (this.enabled && this.panelOpen) children.push(...this.focusNodes(), this.panelNode());
-		if (showLauncher) children.push(this.launcherNode(count));
+		const dock = this.panelOpen ? [] : [...this.toneNodes()];
+		if (showLauncher) dock.push(this.launcherNode(count));
+		if (dock.length > 0) children.push(h('div', { className: 'harper-dock' }, dock));
 		this.renderBox.render(
 			h('div', { className: 'harper-ep harper-theme' }, [h('style', {}, PANEL_CSS), ...children]),
 		);

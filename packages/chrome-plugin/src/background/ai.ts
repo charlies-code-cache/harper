@@ -146,6 +146,28 @@ export async function handleAiRequest(
 			return testConnection();
 		case 'aiSpend':
 			return { kind: 'aiSpend', usd: engine.sessionCost };
+		case 'aiTone': {
+			// Obsidian's scheduleTone/detectTone: automatic checks are background work.
+			if (
+				!settings.enabled ||
+				!settings.toneDetection ||
+				!engine.backgroundAllowed() ||
+				!(await domainAllowed(req.domain))
+			) {
+				return { kind: 'aiTone', status: null };
+			}
+			const { key, status } = engine.requestTone(req.text, 'tone');
+			const tabId = sender?.tab?.id;
+			if (status.state === 'pending' && tabId != null) {
+				const frameId = sender?.frameId ?? 0;
+				const off = engine.subscribe(key, () => {
+					off();
+					const msg: AiResponse = { kind: 'aiToneChanged' };
+					chrome.tabs.sendMessage(tabId, msg, { frameId }).catch(() => {});
+				});
+			}
+			return { kind: 'aiTone', status };
+		}
 	}
 }
 

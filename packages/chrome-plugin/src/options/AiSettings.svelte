@@ -260,6 +260,10 @@ const slugFields = [
         <input type="checkbox" class={toggle} checked={s.wordChoice} on:change={(e) => save({ wordChoice: e.currentTarget.checked })} />
       </label>
       <label class={row}>
+        <div class="flex flex-col"><span class={label}>Tone detection</span><span class={desc}>Show the tone of the text field you are writing in, beside the Harper button.</span></div>
+        <input type="checkbox" class={toggle} checked={s.toneDetection} on:change={(e) => save({ toneDetection: e.currentTarget.checked })} />
+      </label>
+      <label class={row}>
         <div class="flex flex-col"><span class={label}>Tone rewrites</span><span class={desc}>Show tone buttons (formal, casual, confident, friendly, concise) in popups and enable the rewrite commands.</span></div>
         <input type="checkbox" class={toggle} checked={s.toneRewrites} on:change={(e) => save({ toneRewrites: e.currentTarget.checked })} />
       </label>

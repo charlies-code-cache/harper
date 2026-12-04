@@ -1,5 +1,5 @@
 import type { Finding, Priority, Status } from '@hp-ai/AiEngine';
-import type { RewriteGoal } from '@hp-ai/prompts';
+import type { RewriteGoal, ToneReport } from '@hp-ai/prompts';
 import type { AiSettings } from '@hp-ai/settings';
 
 /** chrome.storage.local key holding the Harper Plus AI settings (an `AiSettings` object). */
@@ -28,6 +28,8 @@ export type AiRequest =
 	| { kind: 'aiListModels'; url?: string }
 	| { kind: 'aiListOpenRouterModels' }
 	| { kind: 'aiTest' }
+	/** Obsidian's automatic tone check of the open note; here the focused text field. */
+	| { kind: 'aiTone'; domain: string; text: string }
 	/** OpenRouter spend since the browser started (Obsidian shows it under the OpenRouter settings). */
 	| { kind: 'aiSpend' };
 
@@ -41,6 +43,10 @@ export type AiResponse =
 	| { kind: 'aiModels'; models: { id: string; label: string }[]; error?: string }
 	| { kind: 'aiTest'; ok: boolean; message: string }
 	| { kind: 'aiSpend'; usd: number }
+	/** null when tone detection is off, the site is off, or a background check is not allowed now. */
+	| { kind: 'aiTone'; status: Status<ToneReport> | null }
+	/** Background -> content script: the tone check it asked for has landed. */
+	| { kind: 'aiToneChanged' }
 	| { kind: 'unit' };
 
 export function isAiRequest(r: unknown): r is AiRequest {

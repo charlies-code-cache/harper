@@ -4,7 +4,7 @@ import CardPopupHandler, { type LintCommand } from './CardPopupHandler';
 import { isGoogleDocsTarget } from './computeLintBoxes/googleDocsUtilities';
 import computeLintBoxes from './computeLintBoxes/index';
 import { isHeading, isVisible, lintText } from './domUtils';
-import ErrorPanel from './ErrorPanel';
+import ErrorPanel, { type ToneBadge } from './ErrorPanel';
 import { getCaretPosition, getCMRoot } from './editorUtils';
 import { getGoogleDocsLintWindows, MAX_LINT_TEXT_LENGTH } from './googleDocsLintWindows';
 import Highlights, { type UnderlineStyle } from './Highlights';
@@ -264,6 +264,11 @@ export default class LintFramework {
 	/** Show or hide the error panel button (card style only). */
 	public setErrorPanelEnabled(enabled: boolean): void {
 		this.errorPanel?.setEnabled(enabled);
+	}
+
+	/** Obsidian's tone status bar item: shown beside the error panel button (card style only). */
+	public setTone(tone: ToneBadge | null): void {
+		this.errorPanel?.setTone(tone);
 	}
 
 	/** Re-measure highlights after the page moved text without editing it. */
