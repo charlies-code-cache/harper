@@ -24,7 +24,7 @@ import {
 	isGoogleDocsSource,
 	isGoogleDocsSourceSyncing,
 } from './googleDocsAdapter';
-import { type LintKind, lintKindUnderlineColor } from './lintKindColor';
+import { type LintKind, lintKindUnderlineColor, lintKindWebShadowColor } from './lintKindColor';
 import RenderBox, { FIXED_FRAME_MARKER_ID, type FixedFrame } from './RenderBox';
 import type SourceElement from './SourceElement';
 
@@ -266,7 +266,12 @@ export default class Highlights {
 						...positionStyle,
 						width: `${box.width / scale.x}px`,
 						pointerEvents: 'none',
-						...underlineBoxStyle(box.lint.lint_kind, this.underlineStyle, box.height / scale.y),
+						...underlineBoxStyle(
+							box.lint.lint_kind,
+							box.lint.severity ?? 'error',
+							this.underlineStyle,
+							box.height / scale.y,
+						),
 					},
 					id: 'harper-highlight',
 					attributes: {
@@ -326,29 +331,48 @@ export type UnderlineStyle = 'web' | 'squiggly';
 /** harper+ Obsidian's `.harper-web-style` background. */
 const WEB_TINT = 'rgba(143,176,247,0.10)';
 const BAR_THICKNESS = 3;
+/** Obsidian's `.cm-lintRange` bottom padding, which the `web` border sits under. */
+const WEB_PADDING = 0.7;
+const WEB_BORDER = 2;
+/** `.cm-lintRange-<severity>.harper-web-style` border colors in Obsidian's `lint.ts`. */
+const WEB_BORDER_COLORS = { error: '#dd1111', info: '#999999' } as const;
+
+/** One background layer: a solid strip of `color` from `top`, `height` tall. */
+function strip(color: string, top: number, height: number): string {
+	return `linear-gradient(${color}, ${color}) 0 ${top}px / 100% ${height}px no-repeat`;
+}
 
 /**
  * Overlay styles. harper+ Obsidian (`obsidianAi.ts` UNDERLINE_CSS) draws every lint, squiggly or
  * web style, as `text-decoration: underline 3px; text-underline-offset: 5px`. A box has no text,
  * so the bar is a background strip placed where that decoration lands. Measured on screen, Obsidian
  * starts the bar 4.5px below the glyph baseline; the baseline is about 0.85 of the text box height
- * down (16.2px in Gecko's 19px box for 16px text). The box grows to hold the bar; `web` tints
- * only the text box.
+ * down (16.2px in Gecko's 19px box for 16px text). The box grows to hold the bar.
+ *
+ * `web` copies the rest of Obsidian's `.harper-web-style` span, layered as it paints them under the
+ * bar: 0.7px bottom padding, a 2px bottom border in the severity color, a 2px inset shadow in the
+ * kind color along the bottom of the padding box, and the light blue tint over all of it.
  */
 function underlineBoxStyle(
 	kind: LintKind,
+	severity: 'error' | 'info',
 	style: UnderlineStyle,
 	height: number,
 ): Record<string, string> {
-	const color = lintKindUnderlineColor(kind);
 	const barTop = 0.85 * height + 4.25;
-	const layers = [
-		`linear-gradient(${color}, ${color}) 0 ${barTop}px / 100% ${BAR_THICKNESS}px no-repeat`,
-	];
-	if (style === 'web')
-		layers.push(`linear-gradient(${WEB_TINT}, ${WEB_TINT}) 0 0 / 100% ${height}px no-repeat`);
+	const layers = [strip(lintKindUnderlineColor(kind), barTop, BAR_THICKNESS)];
+	let bottom = barTop + BAR_THICKNESS;
+	if (style === 'web') {
+		const paddingBottom = height + WEB_PADDING;
+		layers.push(
+			strip(WEB_BORDER_COLORS[severity], paddingBottom, WEB_BORDER),
+			strip(lintKindWebShadowColor(kind), paddingBottom - WEB_BORDER, WEB_BORDER),
+			strip(WEB_TINT, 0, paddingBottom + WEB_BORDER),
+		);
+		bottom = Math.max(bottom, paddingBottom + WEB_BORDER);
+	}
 	return {
-		height: `${barTop + BAR_THICKNESS}px`,
+		height: `${bottom}px`,
 		background: layers.join(', '),
 	};
 }

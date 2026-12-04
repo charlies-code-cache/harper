@@ -183,6 +183,7 @@ function findingToLint(f: WireFinding, text: string): UnpackedLint {
 		suggestions: [{ kind: SuggestionKind.Replace, replacement_text: f.fix }],
 		context_hash: AI_HASH_PREFIX + f.id,
 		source: text,
+		severity: 'info',
 	};
 }
 

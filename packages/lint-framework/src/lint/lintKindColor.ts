@@ -61,6 +61,37 @@ export function lintKindUnderlineColor(lintKindKey: string): string {
 	);
 }
 
+/**
+ * harper+ Obsidian's per-category colors (`lint.ts` UNDERLINE_COLORS). With the `web` style it
+ * draws them, at alpha `b3`, as a 2px inset shadow along the bottom of the lint.
+ */
+const WEB_SHADOW_COLORS: [LintKind[], string][] = [
+	[
+		[
+			'Agreement',
+			'BoundaryError',
+			'Capitalization',
+			'Eggcorn',
+			'Grammar',
+			'Malapropism',
+			'Punctuation',
+			'Spelling',
+			'Typo',
+		],
+		'#e5484d',
+	],
+	[['Readability', 'Redundancy', 'Repetition', 'WordOrder'], '#4a7cf0'],
+	[['WordChoice', 'Enhancement', 'Style'], '#15a46b'],
+	[['Usage', 'Nonstandard', 'Regionalism', 'Formatting', 'Miscellaneous'], '#8a5cf5'],
+];
+
+/** The `web` style's inset shadow color for a lint kind, alpha included, as in Obsidian. */
+export function lintKindWebShadowColor(lintKindKey: string): string {
+	const color =
+		WEB_SHADOW_COLORS.find(([kinds]) => kinds.includes(lintKindKey as LintKind))?.[1] ?? '#4a7cf0';
+	return `${color}b3`;
+}
+
 // Export the array of all lint kind names
 export const LINT_KINDS = Object.keys(LINT_KIND_COLORS) as LintKind[];
 

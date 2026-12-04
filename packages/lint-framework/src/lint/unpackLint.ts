@@ -20,6 +20,11 @@ export type UnpackedLint = {
 	 * Suggestions still replace all of `span`.
 	 */
 	underline?: UnpackedSpan;
+	/**
+	 * harper+ Obsidian's diagnostic severity: Harper lints are `error`, AI findings `info`. Only the
+	 * `web` underline style shows it (the bottom border color). Absent means `error`.
+	 */
+	severity?: 'error' | 'info';
 };
 
 /** The span to draw for a lint: its `underline` part when set, else all of it. */
