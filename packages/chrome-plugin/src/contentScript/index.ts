@@ -9,18 +9,29 @@ import {
 import isSubstack from '../isSubstack';
 import isWordPress from '../isWordPress';
 import ProtocolClient from '../ProtocolClient';
+import { getUiSettings, onStorageKeysChanged, UI_SETTINGS_DEFAULTS } from '../uiSettings';
 import { createGoogleDocsBridgeSync, isGoogleDocsPage } from './googleDocs';
+import { relayGoogleDocsKeys } from './googleDocsKeys';
+
+relayGoogleDocsKeys();
+
+let ui = UI_SETTINGS_DEFAULTS;
 
 if (isWordPress() || isSubstack()) {
 	ProtocolClient.setDomainEnabled(window.location.hostname, true, false);
 }
 
 const fw = new LintFramework(
-	(text, domain, options) => ProtocolClient.lint(text, domain, options),
+	(text, domain, options) =>
+		ProtocolClient.lint(text, domain, {
+			...options,
+			regex_mask: validMask(ui.regexMask),
+		}),
 	{
 		ignoreLint: (hash) => ProtocolClient.ignoreHash(hash),
 		getActivationKey: () => ProtocolClient.getActivationKey(),
 		getHotkey: () => ProtocolClient.getHotkey(),
+		getCommandHotkeys: async () => (await getUiSettings()).commandHotkeys,
 		getDelay: () => ProtocolClient.getDelay(),
 		openOptions: () => ProtocolClient.openOptions(),
 		addToUserDictionary: (words) => ProtocolClient.addToUserDictionary(words),
@@ -34,13 +45,52 @@ const fw = new LintFramework(
 			await ProtocolClient.setRuleEnabled(ruleId, enabled);
 			fw.update();
 		},
+		// Same switch as the toolbar popup's power button for this site.
+		toggleAutoLint: async () => {
+			const domain = window.location.hostname.replace(/^www\./, '');
+			const enabled = await ProtocolClient.getDomainEnabled(domain);
+			await ProtocolClient.setDomainEnabled(domain, !enabled);
+		},
 	},
+	// The Obsidian plugin's tooltip, wavy underlines and error panel.
+	{ popupStyle: 'card' },
 );
 
-// Read once at startup; changes to this preference require a page reload.
-ProtocolClient.getOpenSuggestionsOnHover()
-	.then((enabled) => fw.setOpenSuggestionsOnHover(enabled))
-	.catch((error) => console.error('Failed to load suggestion hover setting:', error));
+/** An empty or invalid mask checks everything, rather than failing the whole lint. */
+function validMask(mask: string): string | undefined {
+	if (mask.trim() === '') return undefined;
+	try {
+		new RegExp(mask);
+		return mask;
+	} catch {
+		return undefined;
+	}
+}
+
+async function applySettings() {
+	try {
+		ui = await getUiSettings();
+		fw.setUnderlineStyle(ui.useWebStyleLints ? 'web' : 'squiggly');
+		fw.setErrorPanelEnabled(ui.showErrorPanel);
+		fw.setOpenSuggestionsOnHover(await ProtocolClient.getOpenSuggestionsOnHover());
+		await fw.reloadHotkeys();
+	} catch (error) {
+		console.error('Failed to load Harper display settings:', error);
+	}
+}
+
+void applySettings();
+// Follow changes made on the options page or in the toolbar popup without a reload.
+onStorageKeysChanged(
+	[...Object.keys(UI_SETTINGS_DEFAULTS), 'openSuggestionsOnHover', 'hotkey'],
+	() => void applySettings(),
+);
+chrome.storage.onChanged.addListener((_changes, area) => {
+	if (area !== 'local') return;
+	// Rules, dictionary, dialect and site toggles all change lint results.
+	ProtocolClient.clearCache();
+	fw.update();
+});
 
 const syncGoogleDocsBridge = createGoogleDocsBridgeSync(fw);
 
@@ -97,6 +147,9 @@ function maybeAddTextareaTarget(element: HTMLTextAreaElement, requireVisible: bo
 	fw.addTarget(element);
 }
 
+/** CodeMirror 6 `data-language` values that hold prose rather than code. */
+const CODEMIRROR_PROSE_LANGUAGES = new Set(['markdown', 'mediawiki', 'wikitext']);
+
 function scan() {
 	void syncGoogleDocsBridge();
 
@@ -147,8 +200,12 @@ function scan() {
 		.forEach((element) => {
 			const isTypstPlayground = window.location.hostname === 'typst.app';
 			const explicitlyTypst = element.getAttribute('data-language') === 'typst';
+			// CodeMirror sets `data-language` from its language extension. Prose and markup editors
+			// (GitHub's markdown file editor, Wikipedia's wikitext source editor, notes apps) hold
+			// prose, so lint them like Obsidian does. Code editors stay skipped.
+			const isProse = CODEMIRROR_PROSE_LANGUAGES.has(element.getAttribute('data-language') ?? '');
 
-			if (!isTypstPlayground && !explicitlyTypst) {
+			if (!isTypstPlayground && !explicitlyTypst && !isProse) {
 				return;
 			}
 
@@ -160,7 +217,9 @@ function scan() {
 				return;
 			}
 
-			element.setAttribute('data-language', 'typst');
+			if (!isProse) {
+				element.setAttribute('data-language', 'typst');
+			}
 			fw.addTarget(element);
 		});
 

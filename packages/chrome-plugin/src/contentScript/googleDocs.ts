@@ -31,10 +31,6 @@ const GOOGLE_DOCS_SOFT_BREAKS = /\u000b/gu;
 // biome-ignore lint/suspicious/noControlCharactersInRegex: Native control characters cannot own visible source geometry.
 const GOOGLE_DOCS_CONTROL_CHARACTERS = /[\u0000-\u001f]/u;
 
-type LayoutRefreshFramework = LintFramework & {
-	refreshLayout?: () => void;
-};
-
 type GoogleDocsRectSegment = {
 	rectNode: SVGRectElement;
 	page: Element | null;
@@ -132,12 +128,14 @@ export function createGoogleDocsBridgeSync(fw: LintFramework): () => Promise<voi
 		window.__harperGoogleDocsBridgeClient = bridgeClient;
 
 		bridgeClient.onTextUpdated(() => {
+			// Typing happens in Docs' iframe, so tell the framework an edit happened for the delay.
+			fw.noteInput();
 			void syncGoogleDocsBridge();
 		});
 
 		bridgeClient.onLayoutChanged((reason) => {
 			if (!GOOGLE_DOCS_IGNORED_LAYOUT_REASONS.has(reason)) {
-				(fw as LayoutRefreshFramework).refreshLayout?.();
+				fw.refreshLayout();
 			}
 		});
 	}

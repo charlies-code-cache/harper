@@ -22,6 +22,11 @@ export default class ProtocolClient {
 		]);
 	}
 
+	/** Forget cached results, e.g. after settings change in another extension page. */
+	public static clearCache(): void {
+		this.lintCache.clear();
+	}
+
 	public static async lint(
 		text: string,
 		domain: string,

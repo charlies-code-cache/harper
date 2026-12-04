@@ -273,13 +273,7 @@ impl Dictionary for MutableDictionary {
 
 impl From<MutableDictionary> for FstDictionary {
     fn from(dict: MutableDictionary) -> Self {
-        let words = dict
-            .word_map
-            .into_iter()
-            .map(|entry| (entry.canonical_spelling, entry.metadata))
-            .collect();
-
-        FstDictionary::new(words)
+        FstDictionary::from_shared(Arc::new(dict))
     }
 }
 

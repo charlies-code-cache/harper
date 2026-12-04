@@ -27,7 +27,6 @@ import {
 import { type LintKind, lintKindColor } from './lintKindColor';
 import RenderBox, { FIXED_FRAME_MARKER_ID, type FixedFrame } from './RenderBox';
 import type SourceElement from './SourceElement';
-import type { UnpackedLint } from './unpackLint';
 
 /** A class that renders highlights to a page and nothing else. Uses a virtual DOM to minimize jitter. */
 export default class Highlights {
@@ -35,6 +34,20 @@ export default class Highlights {
 	highlights: Map<LintKind, Highlight> | null;
 	/** The `<style>` elements this instance inserted for each highlight, by element id. */
 	private highlightStyles: Map<string, HTMLStyleElement> = new Map();
+	/** `web` is a straight underline with a tinted background; `squiggly` is Obsidian's default. */
+	private underlineStyle: UnderlineStyle = 'web';
+
+	public setUnderlineStyle(style: UnderlineStyle) {
+		if (style === this.underlineStyle) return;
+		this.underlineStyle = style;
+		// Rewrite the CSS Highlight API rules; overlay boxes pick the style up on the next render.
+		for (const [kind, highlight] of this.highlights ?? []) {
+			const style = this.highlightStyles.get(`harper-highlight-style-${kind}`);
+			style?.remove();
+			this.highlightStyles.delete(`harper-highlight-style-${kind}`);
+			if (highlight.size > 0) this.insertHighlightStyle(`harper-${kind}`, kind);
+		}
+	}
 
 	constructor() {
 		this.renderBoxes = new Map();
@@ -42,12 +55,13 @@ export default class Highlights {
 	}
 
 	/** Used for CSS highlight API */
-	private insertHighlightStyle(tag: string, lint: UnpackedLint) {
-		const color = lintKindColor(lint.lint_kind);
-		const textDecor = `underline ${color} solid 2px`;
-		const backgroundColor = `${color}22`;
+	private insertHighlightStyle(tag: string, kind: LintKind) {
+		const color = lintKindColor(kind);
+		const squiggly = this.underlineStyle === 'squiggly';
+		const textDecor = squiggly ? `underline ${color} wavy 1px` : `underline ${color} solid 2px`;
+		const backgroundColor = squiggly ? 'transparent' : `${color}22`;
 
-		const styleId = `harper-highlight-style-${lint.lint_kind}`;
+		const styleId = `harper-highlight-style-${kind}`;
 		// Check for our own element rather than the id: edited content can carry an element with the
 		// same id (e.g. a reply quoting a message that was sent with Harper's markup), which would
 		// otherwise leave the highlight without any style.
@@ -81,13 +95,13 @@ export default class Highlights {
 				let highlight = this.highlights.get(box.lint.lint_kind);
 
 				if (highlight != null) {
-					this.insertHighlightStyle(`harper-${box.lint.lint_kind}`, box.lint);
+					this.insertHighlightStyle(`harper-${box.lint.lint_kind}`, box.lint.lint_kind);
 					highlight.add(box.range);
 				} else {
 					highlight = new Highlight();
 					const tag = `harper-${box.lint.lint_kind}`;
 					CSS.highlights.set(tag, highlight);
-					this.insertHighlightStyle(tag, box.lint);
+					this.insertHighlightStyle(tag, box.lint.lint_kind);
 					highlight.add(box.range);
 					this.highlights.set(box.lint.lint_kind, highlight);
 				}
@@ -253,8 +267,7 @@ export default class Highlights {
 						width: `${box.width / scale.x}px`,
 						height: `${box.height / scale.y}px`,
 						pointerEvents: 'none',
-						borderBottom: `2px solid ${lintKindColor(box.lint.lint_kind)}`,
-						backgroundColor: `${lintKindColor(box.lint.lint_kind)}22`,
+						...underlineBoxStyle(box.lint.lint_kind, this.underlineStyle),
 					},
 					id: 'harper-highlight',
 					attributes: {
@@ -307,6 +320,25 @@ export default class Highlights {
 
 		return nonEditableAncestor(el.parentElement!);
 	}
+}
+
+export type UnderlineStyle = 'web' | 'squiggly';
+
+/**
+ * Overlay styles. The squiggle is the Obsidian plugin's tile (`lint.ts`): a 6×3 SVG wave
+ * repeated along the bottom edge, with no background fill.
+ */
+function underlineBoxStyle(kind: LintKind, style: UnderlineStyle): Record<string, string> {
+	const color = lintKindColor(kind);
+	if (style === 'squiggly') {
+		const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="6" height="3"><path d="m0 2.5 l2 -1.5 l1 0 l2 1.5 l1 0" stroke="${color}" fill="none" stroke-width="1"/></svg>`;
+		return {
+			backgroundImage: `url("data:image/svg+xml,${encodeURIComponent(svg)}")`,
+			backgroundPosition: 'left bottom',
+			backgroundRepeat: 'repeat-x',
+		};
+	}
+	return { borderBottom: `2px solid ${color}`, backgroundColor: `${color}22` };
 }
 
 function framesEqual(a: FixedFrame | null, b: FixedFrame): boolean {

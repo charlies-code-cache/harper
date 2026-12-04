@@ -1,33 +1,87 @@
 import type { LintOptions } from 'harper.js';
-import { closestBox, type IgnorableLintBox } from './Box';
+import { type Box, clipLintBox, closestBox, type IgnorableLintBox, visibleClipBox } from './Box';
+import CardPopupHandler, { type LintCommand } from './CardPopupHandler';
 import { isGoogleDocsTarget } from './computeLintBoxes/googleDocsUtilities';
 import computeLintBoxes from './computeLintBoxes/index';
 import { isHeading, isVisible } from './domUtils';
+import ErrorPanel from './ErrorPanel';
 import { getCaretPosition, getCMRoot } from './editorUtils';
 import { getGoogleDocsLintWindows, MAX_LINT_TEXT_LENGTH } from './googleDocsLintWindows';
-import Highlights from './Highlights';
+import Highlights, { type UnderlineStyle } from './Highlights';
 import PopupHandler from './PopupHandler';
 import { remapLintToCurrentSource } from './spanMapping';
 import type { UnpackedLint, UnpackedLintGroups } from './unpackLint';
 
 type ActivationKey = 'off' | 'shift' | 'control';
 
-type Modifier = 'Ctrl' | 'Shift' | 'Alt';
+type Modifier = 'Ctrl' | 'Shift' | 'Alt' | 'Meta';
 
 type Hotkey = {
 	modifiers: Modifier[];
 	key: string;
 };
 
+/** Hotkeys for the Obsidian-style commands. Unassigned commands are left out. */
+export type CommandHotkeys = Partial<Record<LintCommand, Hotkey>>;
+
+type FrameworkOptions = {
+	/**
+	 * `classic` is the two-panel suggestion popup used by Harper's website and editor.
+	 * `card` is the Obsidian plugin's tooltip, opened by hover or click, with keyboard commands.
+	 */
+	popupStyle?: 'classic' | 'card';
+};
+
+/**
+ * The key a shortcut names. On macOS, Option turns letters into symbols (Option+N is a dead
+ * key), so letters and digits come from the physical key instead of the typed character.
+ */
+export function hotkeyKeyName(event: KeyboardEvent): string {
+	const physical = /^(?:Key([A-Z])|Digit([0-9]))$/.exec(event.code ?? '');
+	if (physical) return (physical[1] ?? physical[2]).toLowerCase();
+	return event.key.toLowerCase();
+}
+
+/** The modifiers held during a key press, in the order shortcuts are written. */
+export function hotkeyModifiers(event: KeyboardEvent): Modifier[] {
+	const modifiers: Modifier[] = [];
+	if (event.metaKey) modifiers.push('Meta');
+	if (event.ctrlKey) modifiers.push('Ctrl');
+	if (event.shiftKey) modifiers.push('Shift');
+	if (event.altKey) modifiers.push('Alt');
+	return modifiers;
+}
+
+/** How a modifier is shown to people: the Meta key is Cmd on macOS. */
+export function modifierLabel(modifier: Modifier): string {
+	if (modifier !== 'Meta') return modifier;
+	return /Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? '') ? 'Cmd' : 'Meta';
+}
+
+export function hotkeyMatches(event: KeyboardEvent, hotkey: Hotkey | undefined): boolean {
+	if (!hotkey?.key) return false;
+	const expected = hotkey.key.toLowerCase();
+	return (
+		(event.key.toLowerCase() === expected || hotkeyKeyName(event) === expected) &&
+		event.ctrlKey === hotkey.modifiers.includes('Ctrl') &&
+		event.altKey === hotkey.modifiers.includes('Alt') &&
+		event.shiftKey === hotkey.modifiers.includes('Shift') &&
+		event.metaKey === hotkey.modifiers.includes('Meta')
+	);
+}
+
 type FrameworkActions = {
 	ignoreLint?: (hash: string) => Promise<void>;
 	getActivationKey?: () => Promise<ActivationKey>;
 	getHotkey?: () => Promise<Hotkey>;
+	getCommandHotkeys?: () => Promise<CommandHotkeys>;
 	getDelay?: () => Promise<number>;
 	openOptions?: () => Promise<void>;
 	addToUserDictionary?: (words: string[]) => Promise<void>;
 	reportError?: (lint: UnpackedLint, ruleId: string) => Promise<void>;
 	setRuleEnabled?: (ruleId: string, enabled: boolean) => Promise<void> | void;
+	/** Obsidian's "Toggle automatic grammar checking": pause or resume Harper here. */
+	toggleAutoLint?: () => Promise<void>;
 };
 
 /** Events on an input (any kind) that can trigger a re-render. */
@@ -46,7 +100,9 @@ const PAGE_EVENTS = [
 /** Orchestrates linting and rendering in response to events on the page. */
 export default class LintFramework {
 	private highlights: Highlights;
-	private popupHandler: PopupHandler;
+	private popupHandler: PopupHandler | CardPopupHandler;
+	private cardHandler: CardPopupHandler | null = null;
+	private errorPanel: ErrorPanel | null = null;
 	private targets: Set<Node>;
 	private scrollableAncestors: Set<HTMLElement>;
 	private lintRequest: Promise<unknown> | null = null;
@@ -76,17 +132,45 @@ export default class LintFramework {
 			options?: LintOptions,
 		) => Promise<UnpackedLintGroups>,
 		actions: FrameworkActions,
+		options: FrameworkOptions = {},
 	) {
 		this.lintProvider = lintProvider;
 		this.actions = actions;
 		this.highlights = new Highlights();
-		this.popupHandler = new PopupHandler({
-			getActivationKey: actions.getActivationKey,
-			openOptions: actions.openOptions,
-			addToUserDictionary: actions.addToUserDictionary,
-			reportError: actions.reportError,
-			setRuleEnabled: actions.setRuleEnabled,
-		});
+		if (options.popupStyle === 'card') {
+			const cardActions = {
+				addToUserDictionary: actions.addToUserDictionary,
+				setRuleEnabled: actions.setRuleEnabled,
+				refresh: () => this.requestLintUpdate(true),
+			};
+			const cardHandler = new CardPopupHandler(cardActions, (keys) =>
+				this.errorPanel?.reveal(keys),
+			);
+			this.cardHandler = cardHandler;
+			const ignoreLint = actions.ignoreLint;
+			this.errorPanel = new ErrorPanel(
+				cardActions,
+				() => cardHandler.handlers(),
+				ignoreLint
+					? async (boxes) => {
+							// One at a time so each hash lands in storage, then a single re-lint.
+							for (const hash of new Set(boxes.map((box) => box.lint.context_hash))) {
+								await ignoreLint(hash);
+							}
+							await this.requestLintUpdate(true);
+						}
+					: undefined,
+			);
+			this.popupHandler = cardHandler;
+		} else {
+			this.popupHandler = new PopupHandler({
+				getActivationKey: actions.getActivationKey,
+				openOptions: actions.openOptions,
+				addToUserDictionary: actions.addToUserDictionary,
+				reportError: actions.reportError,
+				setRuleEnabled: actions.setRuleEnabled,
+			});
+		}
 		this.targets = new Set();
 		this.scrollableAncestors = new Set();
 		this.lastLints = [];
@@ -111,6 +195,49 @@ export default class LintFramework {
 	public setOpenSuggestionsOnHover(enabled: boolean): void {
 		this.popupHandler.setOpenSuggestionsOnHover(enabled);
 	}
+
+	/** Choose Obsidian's squiggly underline or the straight "web-style" one. */
+	public setUnderlineStyle(style: UnderlineStyle): void {
+		this.highlights.setUnderlineStyle(style);
+		this.requestRender();
+	}
+
+	/** Show or hide the error panel button (card style only). */
+	public setErrorPanelEnabled(enabled: boolean): void {
+		this.errorPanel?.setEnabled(enabled);
+	}
+
+	/** Re-measure highlights after the page moved text without editing it. */
+	public refreshLayout(): void {
+		this.requestRender();
+	}
+
+	/**
+	 * Record an edit the framework could not observe itself (Google Docs types into an iframe),
+	 * so the lint delay applies to it.
+	 */
+	public noteInput(): void {
+		this.lastInputAt = Date.now();
+	}
+
+	/** Run an Obsidian-style command. Returns whether it did anything (card style only). */
+	public runCommand(command: LintCommand): boolean {
+		switch (command) {
+			case 'toggleAutoLint':
+				if (!this.actions.toggleAutoLint) return false;
+				void this.actions.toggleAutoLint().catch(console.error);
+				return true;
+			case 'toggleSidebar':
+				return this.errorPanel?.toggle() ?? false;
+			case 'ignoreAll':
+				return this.errorPanel?.ignoreAllCommand() ?? false;
+			default:
+				return this.cardHandler?.runCommand(command) ?? false;
+		}
+	}
+
+	/** Re-read hotkeys after the user changes them. */
+	public reloadHotkeys: () => Promise<void> = async () => {};
 
 	/** Returns the currents targets that are visible on-screen. */
 	onScreenTargets(): Node[] {
@@ -251,23 +378,25 @@ export default class LintFramework {
 	 * Hotkey to apply the suggestion of the most likely word
 	 */
 	public async lintHotkey() {
-		const hotkey = await this.actions.getHotkey?.();
+		let hotkey = await this.actions.getHotkey?.();
+		let commandHotkeys = (await this.actions.getCommandHotkeys?.()) ?? {};
+		this.reloadHotkeys = async () => {
+			hotkey = await this.actions.getHotkey?.();
+			commandHotkeys = (await this.actions.getCommandHotkeys?.()) ?? {};
+		};
 
 		document.addEventListener(
 			'keydown',
 			(event: KeyboardEvent) => {
-				if (!hotkey) return;
+				for (const [command, commandHotkey] of Object.entries(commandHotkeys)) {
+					if (hotkeyMatches(event, commandHotkey) && this.runCommand(command as LintCommand)) {
+						event.preventDefault();
+						event.stopImmediatePropagation();
+						return;
+					}
+				}
 
-				const key = event.key.toLowerCase();
-				const expectedKey = hotkey.key.toLowerCase();
-
-				const hasCtrl = event.ctrlKey === hotkey.modifiers.includes('Ctrl');
-				const hasAlt = event.altKey === hotkey.modifiers.includes('Alt');
-				const hasShift = event.shiftKey === hotkey.modifiers.includes('Shift');
-
-				const match = key === expectedKey && hasCtrl && hasAlt && hasShift;
-
-				if (match) {
+				if (hotkeyMatches(event, hotkey)) {
 					event.preventDefault();
 					event.stopImmediatePropagation();
 
@@ -283,9 +412,15 @@ export default class LintFramework {
 						const previousBox = this.lastBoxes[closestIdx];
 						const suggestions = previousBox.lint.suggestions;
 						if (suggestions.length > 0) {
-							previousBox.applySuggestion(suggestions[0]);
+							if (this.cardHandler) {
+								this.cardHandler.apply(previousBox, suggestions[0]);
+							} else {
+								void Promise.resolve(previousBox.applySuggestion(suggestions[0])).catch(
+									console.error,
+								);
+							}
 						} else {
-							previousBox.ignoreLint?.();
+							void previousBox.ignoreLint?.();
 						}
 					}
 				}
@@ -437,13 +572,35 @@ export default class LintFramework {
 				);
 			});
 			this.lastLintBoxes = boxes;
-			this.highlights.renderLintBoxes(boxes);
-			this.popupHandler.updateLintBoxes(boxes);
+			const visibleBoxes = clipToEditors(boxes);
+			this.highlights.renderLintBoxes(visibleBoxes);
+			this.popupHandler.updateLintBoxes(visibleBoxes, boxes);
+			this.errorPanel?.update(boxes);
 
 			this.renderRequested = false;
 			this.lastBoxes = boxes;
 		});
 	}
+}
+
+/**
+ * Drop or trim boxes that fall outside their editor's visible area (e.g. lines scrolled out of a
+ * scrolling contenteditable), so underlines and hover targets never land on surrounding content.
+ * Google Docs boxes come from its own geometry and are left alone.
+ */
+function clipToEditors(boxes: IgnorableLintBox[]): IgnorableLintBox[] {
+	const clips = new Map<Element, Box>();
+	return boxes.flatMap((box) => {
+		const el = box.source instanceof Text ? box.source.parentElement : box.source;
+		if (el == null || isGoogleDocsTarget(el)) return [box];
+		let clip = clips.get(el);
+		if (clip == null) {
+			clip = visibleClipBox(el);
+			clips.set(el, clip);
+		}
+		const clipped = clipLintBox(box, clip);
+		return clipped ? [clipped] : [];
+	});
 }
 
 /**

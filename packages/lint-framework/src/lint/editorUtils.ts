@@ -118,8 +118,23 @@ export function getTrixRoot(el: SourceElement): SourceElement | null {
 	return findAncestor(el, (node: SourceElement) => node.nodeName == 'TRIX-EDITOR');
 }
 
-export function getCaretPosition(): Box | null {
+/**
+ * The caret's on-screen box. With `selectionEdge`, a non-empty selection counts as a caret at that
+ * edge (used after a jump has selected a lint); otherwise a selection gives null.
+ */
+export function getCaretPosition({
+	selectionEdge,
+}: {
+	selectionEdge?: 'start' | 'end';
+} = {}): Box | null {
 	const active = document.activeElement;
+
+	// Google Docs types into a hidden iframe and draws its own caret on the page.
+	if (active instanceof HTMLIFrameElement) {
+		const caret = document.querySelector<HTMLElement>('.kix-cursor-caret');
+		const rect = caret?.getBoundingClientRect();
+		return rect && rect.height > 0 ? domRectToBox(rect) : null;
+	}
 
 	if (
 		active instanceof HTMLTextAreaElement ||
@@ -128,12 +143,12 @@ export function getCaretPosition(): Box | null {
 		if (
 			active.selectionStart == null ||
 			active.selectionEnd == null ||
-			active.selectionStart !== active.selectionEnd
+			(!selectionEdge && active.selectionStart !== active.selectionEnd)
 		) {
 			return null;
 		}
 
-		const offset = active.selectionStart;
+		const offset = selectionEdge === 'end' ? active.selectionEnd : active.selectionStart;
 		const tfRange = new TextFieldRange(active, offset, offset);
 		const rects = tfRange.getClientRects();
 		tfRange.detach();
@@ -145,7 +160,12 @@ export function getCaretPosition(): Box | null {
 	if (!selection || selection.rangeCount === 0) return null;
 
 	const range = selection.getRangeAt(0);
-	if (!range.collapsed) return null;
+	if (!range.collapsed) {
+		if (!selectionEdge) return null;
+		const edge = range.cloneRange();
+		edge.collapse(selectionEdge === 'start');
+		return domRectToBox(edge.getBoundingClientRect());
+	}
 
 	return domRectToBox(range.getBoundingClientRect());
 }

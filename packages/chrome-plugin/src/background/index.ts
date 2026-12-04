@@ -243,9 +243,9 @@ function handleRequest(message: Request, sender?: chrome.runtime.MessageSender):
 		case 'setIsolateEnglish':
 			return handleSetIsolateEnglish(message);
 		case 'getOpenSuggestionsOnHover':
-			return chrome.storage.local.get({ openSuggestionsOnHover: false }).then((stored) => ({
+			return chrome.storage.local.get({ openSuggestionsOnHover: true }).then((stored) => ({
 				kind: 'getOpenSuggestionsOnHover',
-				enabled: stored.openSuggestionsOnHover === true,
+				enabled: stored.openSuggestionsOnHover !== false,
 			}));
 		case 'setOpenSuggestionsOnHover':
 			return chrome.storage.local
@@ -318,7 +318,7 @@ async function handleLint(
 		return { kind: 'lints', lints: {} };
 	}
 
-	if (!(await shouldLintForRequest(req, sender))) {
+	if (!(await lintingActivated()) || !(await shouldLintForRequest(req, sender))) {
 		return { kind: 'lints', lints: {} };
 	}
 
@@ -737,9 +737,10 @@ async function getActivationKey(): Promise<ActivationKey> {
 	return resp.activationKey;
 }
 
+/** Unassigned by default (empty key), like Obsidian's commands: Ctrl+E is "end of line" on macOS. */
 async function getHotkey(): Promise<Hotkey> {
 	const resp = await chrome.storage.local.get({
-		hotkey: { modifiers: ['Ctrl'], key: 'e' },
+		hotkey: { modifiers: [], key: '' },
 	});
 	return resp.hotkey;
 }
@@ -857,9 +858,15 @@ async function setDefaultEnable(status: boolean) {
 	await chrome.storage.local.set({ defaultEnable: status });
 }
 
+/** Obsidian's "Activate Harper": the global switch that sits above the per-site settings. */
+async function lintingActivated(): Promise<boolean> {
+	const req = await chrome.storage.local.get({ lintEnabled: true });
+	return req.lintEnabled !== false;
+}
+
 /** Check if Harper has been enabled by default. */
 async function enabledByDefault(): Promise<boolean> {
-	const req = await chrome.storage.local.get({ defaultEnable: false });
+	const req = await chrome.storage.local.get({ defaultEnable: true });
 	return req.defaultEnable;
 }
 

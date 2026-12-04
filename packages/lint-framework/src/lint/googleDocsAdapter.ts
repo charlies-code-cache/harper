@@ -333,7 +333,7 @@ export function maybeComputeGoogleDocsLintBoxes(
 						resolvedSpan,
 						replacementSource,
 					);
-					await replaceGoogleDocsValue(
+					const applied = await replaceGoogleDocsValue(
 						resolvedSpan,
 						replacementText,
 						replacementSource,
@@ -341,6 +341,9 @@ export function maybeComputeGoogleDocsLintBoxes(
 							? { rangeSource: 'native-utf16-v1', nativeSnapshot: nativeSnapshot! }
 							: undefined,
 					);
+					if (!applied) {
+						throw new Error('Google Docs did not accept the replacement.');
+					}
 				},
 				ignoreLint: opts.ignoreLint ? () => opts.ignoreLint!(lint.context_hash) : undefined,
 			});

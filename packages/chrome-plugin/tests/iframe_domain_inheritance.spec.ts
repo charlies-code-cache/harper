@@ -47,7 +47,7 @@ function getChildHighlights(page: Page) {
 }
 
 function getChildPopup(page: Page) {
-	return getChildFrame(page).locator('.harper-container');
+	return getChildFrame(page).locator('.harper-card');
 }
 
 async function typeLintableText(page: Page) {
