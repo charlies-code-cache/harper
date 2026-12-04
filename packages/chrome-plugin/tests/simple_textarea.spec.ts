@@ -86,7 +86,7 @@ test('Opens suggestions after hovering a highlight and closes them on leaving', 
 
 	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
 	await page.locator('.harper-card').waitFor({ state: 'visible' });
-	await expect(page.locator('.harper-card')).toContainText('Ignore Diagnostic');
+	await expect(page.locator('.harper-card')).toContainText('Dismiss');
 
 	await page.mouse.move(box.x + box.width / 2, box.y + 300);
 	await page.locator('.harper-card').waitFor({ state: 'hidden' });

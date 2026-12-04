@@ -199,7 +199,7 @@ async function waitForCaretAfter(editorEl: Locator, text: string, quietMs = 100)
 
 /** Locate the suggestion buttons inside Harper's suggestion card. */
 export function getHarperSuggestionRows(page: Page): Locator {
-	return page.locator('.harper-card .harper-diag-action');
+	return page.locator('.harper-card .hp-suggestion');
 }
 
 /** Locate the Harper highlights on a page. */
@@ -452,7 +452,7 @@ export async function testCanIgnoreSuggestion(
 		await waitForHighlightsToSettle(page);
 		await expect(getHarperHighlights(page)).toHaveCount(1, { timeout: 30000 });
 
-		// Open the popup for the highlight and click Ignore.
+		// Open the popup for the highlight and click Dismiss.
 		const opened = await clickHarperHighlight(page, 'mistaek');
 		expect(opened).toBe(true);
 
@@ -463,7 +463,7 @@ export async function testCanIgnoreSuggestion(
 					requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
 				),
 		);
-		await page.getByText('Ignore Diagnostic').click();
+		await page.locator('.harper-card .hp-row', { hasText: 'Dismiss' }).click();
 
 		// Wait for highlights to disappear after ignoring.
 		await expect(getHarperHighlights(page)).toHaveCount(0, { timeout: 10000 });

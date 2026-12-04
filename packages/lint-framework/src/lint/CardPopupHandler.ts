@@ -45,6 +45,8 @@ type OpenCard = {
 	pinned: boolean;
 	/** The text the lints were computed from. A different text means the user edited it. */
 	sourceText: string;
+	/** Cards (by `cardKey`) whose "See more" section is open. */
+	expanded: string[];
 };
 
 function inflate(box: Box, by: number): Box {
@@ -121,7 +123,15 @@ export default class CardPopupHandler {
 				: this.boxes.slice(0, anchorIndex).filter((box) => lintBoxKey(box) === anchorKey).length;
 		const same =
 			this.open && this.open.anchorKey === anchorKey && this.open.keys.join('|') === keys.join('|');
-		this.open = { keys, anchorKey, anchorFragment, pinned, sourceText: anchor.lint.source };
+		const expanded = same ? this.open!.expanded : [];
+		this.open = {
+			keys,
+			anchorKey,
+			anchorFragment,
+			pinned,
+			sourceText: anchor.lint.source,
+			expanded,
+		};
 		this.render();
 		if (!same) this.onOpenChange(keys);
 	}
@@ -132,6 +142,16 @@ export default class CardPopupHandler {
 		this.open = undefined;
 		this.render();
 		this.onOpenChange([]);
+	};
+
+	/** Obsidian's "See more" / "See less" row. */
+	private toggleMore = (key: string) => {
+		if (!this.open) return;
+		const { expanded } = this.open;
+		this.open.expanded = expanded.includes(key)
+			? expanded.filter((k) => k !== key)
+			: [...expanded, key];
+		this.render();
 	};
 
 	private cancelPending = () => {
@@ -404,7 +424,14 @@ export default class CardPopupHandler {
 		const open = this.openBoxes();
 		if (this.open && anchor && open.length > 0) {
 			children.push(
-				LintCard({ boxes: open, anchor, actions: this.actions, handlers: this.handlers() }),
+				LintCard({
+					boxes: open,
+					anchor,
+					actions: this.actions,
+					handlers: this.handlers(),
+					expanded: this.open.expanded,
+					toggleMore: this.toggleMore,
+				}),
 			);
 		}
 		if (this.notice) children.push(noticeNode(this.notice.text));

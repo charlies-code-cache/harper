@@ -3,13 +3,15 @@ import { h, type VNode } from 'virtual-dom';
 import type { Box, IgnorableLintBox } from './Box';
 import { lintKindColor } from './lintKindColor';
 import type { UnpackedSuggestion } from './unpackLint';
+import { wordDiff } from './wordDiff';
 
 /**
  * The Obsidian plugin's lint tooltip, rebuilt for web pages.
  *
- * Structure, wording and measurements follow `packages/obsidian-plugin/src/lint.ts`
- * (a fork of `@codemirror/lint`) rendered with Obsidian's default theme, so the browser
- * extension looks and behaves like the Obsidian plugin.
+ * The hover card copies `renderCard()` in the harper+ Obsidian plugin
+ * (`packages/obsidian-plugin/src/lint.ts`) with its measurements from Obsidian 1.15.1's default
+ * theme, so the browser extension looks and behaves like the Obsidian plugin. The error panel
+ * still uses `diagnosticNode`, like Obsidian's lint panel (`renderDiagnostic`).
  */
 
 export type LintCardActions = {
@@ -150,6 +152,131 @@ export function diagnosticNode(
 	);
 }
 
+const ICON_TRASH =
+	'<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>';
+const ICON_DOTS =
+	'<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>';
+const ICON_BOOK =
+	'<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5V5a2 2 0 0 1 2-2h14v15H6.5A2.5 2.5 0 0 0 4 20.5 2.5 2.5 0 0 0 6.5 23H20"/></svg>';
+
+/** The text after the fix, as the Obsidian plugin's `State.ts` builds `preview.after`. */
+export function suggestionPreviewAfter(problem: string, suggestion: UnpackedSuggestion): string {
+	switch (suggestion.kind) {
+		case SuggestionKind.Remove:
+			return '';
+		case SuggestionKind.InsertAfter:
+			return problem + suggestion.replacement_text;
+		default:
+			return suggestion.replacement_text;
+	}
+}
+
+/** Obsidian's `diffNode`: struck-out removals and bold insertions. */
+function diffNode(before: string, after: string): VNode {
+	const children: (VNode | string)[] = [];
+	let lastWasDel = false;
+	for (const part of wordDiff(before, after)) {
+		if (part.kind === 'same') children.push(part.text);
+		else if (part.kind === 'del') children.push(h('del', { className: 'hp-diff-del' }, part.text));
+		else {
+			if (lastWasDel) children.push(' ');
+			children.push(h('ins', { className: 'hp-diff-ins' }, part.text));
+		}
+		lastWasDel = part.kind === 'del';
+	}
+	return h('span', { className: 'hp-diff' }, children);
+}
+
+/** Obsidian's `iconRow`: an icon and a label, run on click without moving the caret. */
+function iconRow(icon: string, label: string, run: () => void, extraClass = ''): VNode {
+	return h(
+		'div',
+		{
+			className: `hp-row ${extraClass}`.trim(),
+			attributes: { role: 'button', tabindex: '-1' },
+			onmousedown: (event: MouseEvent) => {
+				event.preventDefault();
+				event.stopPropagation();
+			},
+			onclick: (event: MouseEvent) => {
+				event.preventDefault();
+				event.stopPropagation();
+				run();
+			},
+		},
+		[h('span', { className: 'hp-row-icon', innerHTML: icon }, []), h('span', {}, label)],
+	);
+}
+
+/** A suggestion is applied on mousedown, like Obsidian, so the editor never loses its caret. */
+function suggestionButton(box: IgnorableLintBox, suggestion: UnpackedSuggestion, run: () => void) {
+	let done = false;
+	const once = (event: Event) => {
+		event.preventDefault();
+		if (done) return;
+		done = true;
+		run();
+	};
+	return h(
+		'button',
+		{
+			type: 'button',
+			className: 'hp-suggestion',
+			title: suggestionButtonTitle(suggestion),
+			onmousedown: once,
+			onclick: once,
+		},
+		[diffNode(box.lint.problem_text, suggestionPreviewAfter(box.lint.problem_text, suggestion))],
+	);
+}
+
+/** One `li.hp-card` from the harper+ Obsidian tooltip (`renderCard`). */
+export function cardNode(
+	box: IgnorableLintBox,
+	actions: LintCardActions,
+	handlers: DiagnosticHandlers,
+	more: { open: boolean; toggle: () => void },
+	key?: string,
+): VNode {
+	const lint = box.lint;
+	const suggestions = lint.suggestions.slice(0, 3);
+	const message = h('div', { className: 'hp-card-message', innerHTML: lint.message_html }, []);
+	const showMessageNow = lint.suggestions.length === 0;
+
+	const moreChildren: VNode[] = [];
+	if (!showMessageNow) moreChildren.push(message);
+	if (actions.setRuleEnabled && box.rule) {
+		moreChildren.push(
+			iconRow('', 'Disable this rule', () => handlers.disableRule(box), 'hp-row-small'),
+		);
+	}
+
+	const rows: VNode[] = [];
+	if (box.ignoreLint) rows.push(iconRow(ICON_TRASH, 'Dismiss', () => handlers.ignore(box)));
+	if (canAddToDictionary(box) && actions.addToUserDictionary) {
+		rows.push(iconRow(ICON_BOOK, 'Add to dictionary', () => handlers.addToDictionary(box)));
+	}
+	rows.push(iconRow(ICON_DOTS, more.open ? 'See less' : 'See more', more.toggle));
+
+	return h('li', { key, className: 'hp-card', attributes: { 'data-lint-kind': lint.lint_kind } }, [
+		h('div', { className: 'hp-card-header' }, lint.lint_kind_pretty),
+		...(showMessageNow ? [message] : []),
+		h(
+			'div',
+			{ className: 'hp-card-body' },
+			suggestions.map((suggestion) =>
+				suggestionButton(box, suggestion, () => handlers.apply(box, suggestion)),
+			),
+		),
+		h(
+			'div',
+			{ className: 'hp-card-more', style: { display: more.open ? '' : 'none' } },
+			moreChildren,
+		),
+		h('div', { className: 'hp-card-rows' }, rows),
+	]);
+}
+
 /**
  * Obsidian's default theme ("moonstone" light, "obsidian" dark), measured from
  * Obsidian 1.15.1. Exported so the error panel uses the same palette.
@@ -196,18 +323,59 @@ export const DIAGNOSTIC_CSS = `
 .harper-diag-ignore:hover, .harper-diag-disable:hover { text-decoration:underline; }
 `;
 
+/**
+ * The harper+ Obsidian card CSS (`.hp-card*` in the plugin's baseTheme), with Obsidian's theme
+ * variables resolved: `--background-primary`, `--text-normal`, `--text-muted`,
+ * `--background-modifier-border` and `--background-modifier-hover` for the default light
+ * ("moonstone") and dark ("obsidian") themes.
+ */
 const CARD_CSS = `
-${OBSIDIAN_THEME_CSS}
+:host, .harper-theme {
+ --hp-bg:#ffffff; --hp-text:#222222; --hp-muted:#5c5c5c; --hp-border:#e0e0e0; --hp-hover:rgba(34,34,34,0.075);
+ --harper-font:ui-sans-serif,-apple-system,BlinkMacSystemFont,system-ui,"Segoe UI",Roboto,"Inter Variable",Inter,"Apple Color Emoji","Segoe UI Emoji","Segoe UI Symbol",sans-serif;
+ --harper-mono:ui-monospace,SFMono-Regular,"Cascadia Mono","Roboto Mono","DejaVu Sans Mono","Liberation Mono",Menlo,Monaco,Consolas,"Source Code Pro",monospace;
+}
+@media (prefers-color-scheme:dark) {
+ :host, .harper-theme {
+  --hp-bg:#1c1c1c; --hp-text:#dadada; --hp-muted:#b3b3b3; --hp-border:#363636; --hp-hover:rgba(218,218,218,0.075);
+ }
+}
 .harper-card, .harper-card * { box-sizing:border-box; }
 .harper-card {
  position:fixed; z-index:5000; visibility:hidden; pointer-events:auto;
- max-width:min(420px, calc(100vw - 16px)); max-height:calc(100vh - 16px); overflow:auto;
- padding:6px; border:1px solid var(--harper-border); border-radius:8px;
- background-color:var(--harper-bg); color:var(--harper-text); box-shadow:var(--harper-shadow);
- font-family:var(--harper-font); font-size:16px; line-height:1.5; font-weight:400; text-align:left;
- user-select:none; -webkit-user-select:none;
+ max-height:calc(100vh - 16px); overflow:auto; padding:0; margin:0; border:none; background:transparent;
+ color:var(--hp-text); font-family:var(--harper-font); font-size:16px; line-height:1.5; font-weight:400;
+ text-align:left; user-select:none; -webkit-user-select:none;
 }
-${DIAGNOSTIC_CSS}
+.hp-card-list { list-style:none; padding:0; margin:0; }
+.hp-card {
+ list-style:none; width:360px; max-width:90vw; padding:14px 18px 8px; margin:0 0 6px 0; border-radius:10px;
+ background:var(--hp-bg); color:var(--hp-text); border:1px solid var(--hp-border);
+ box-shadow:0 6px 24px rgba(0,0,0,0.14); white-space:normal; font-size:16px;
+ display:flex; flex-direction:column; gap:6px;
+}
+.hp-card-header { font-size:0.82em; color:var(--hp-muted); letter-spacing:0.01em; }
+.hp-card-message { font-size:0.9em; color:var(--hp-muted); line-height:1.45; overflow-wrap:anywhere; }
+.hp-card-message p { margin:0; }
+.hp-card-message code { font-family:var(--harper-mono); }
+.hp-card-body { display:flex; flex-direction:column; gap:2px; }
+.hp-suggestion {
+ all:unset; display:block; cursor:pointer; font-size:1.12em; line-height:1.5; padding:4px 6px; margin:0 -6px;
+ border-radius:6px; white-space:normal; color:var(--hp-text);
+}
+.hp-suggestion:hover { background:var(--hp-hover); }
+.hp-suggestion:focus-visible, .hp-row:focus-visible { outline:2px solid var(--hp-text); outline-offset:1px; }
+.hp-card-rows { display:flex; flex-direction:column; margin-top:4px; }
+.hp-row {
+ display:flex; align-items:center; gap:10px; padding:6px 6px; margin:0 -6px; border-radius:6px; cursor:pointer;
+ color:var(--hp-muted); font-size:0.95em;
+}
+.hp-row:hover { background:var(--hp-hover); color:var(--hp-text); }
+.hp-row-icon { display:inline-flex; width:18px; justify-content:center; }
+.hp-row-small { font-size:0.85em; padding:4px 6px; }
+.hp-card-more { display:flex; flex-direction:column; gap:6px; padding-top:6px; border-top:1px solid var(--hp-border); }
+.hp-diff-del { color:#d93838; text-decoration:line-through; text-decoration-color:#d93838; background-color:#d9383814; }
+.hp-diff-ins { color:#4a6ee0; font-weight:600; text-decoration:none; background-color:#4a6ee014; }
 `;
 
 const VIEWPORT_MARGIN = 8;
@@ -271,14 +439,17 @@ function placementHook(anchor: Box) {
 	});
 }
 
-/** Render the Obsidian-style tooltip for every lint under the pointer. */
+/** Render the harper+ Obsidian tooltip: a card for each of the first two lints under the pointer. */
 export default function LintCard(props: {
 	boxes: IgnorableLintBox[];
 	anchor: Box;
 	actions: LintCardActions;
 	handlers: DiagnosticHandlers;
+	/** Keys (from `cardKey`) of the cards whose "See more" section is open. */
+	expanded?: readonly string[];
+	toggleMore?: (key: string) => void;
 }): VNode {
-	const { boxes, anchor, actions, handlers } = props;
+	const { boxes, anchor, actions, handlers, expanded = [], toggleMore = () => {} } = props;
 	return h(
 		'div',
 		{
@@ -291,16 +462,22 @@ export default function LintCard(props: {
 			h('style', {}, CARD_CSS),
 			h(
 				'ul',
-				{ className: 'harper-diag-list' },
-				boxes.map((box) =>
-					diagnosticNode(
+				{ className: 'hp-card-list' },
+				boxes.slice(0, 2).map((box) => {
+					const key = cardKey(box);
+					return cardNode(
 						box,
 						actions,
 						handlers,
-						`${box.rule}:${box.lint.span.start}:${box.lint.span.end}`,
-					),
-				),
+						{ open: expanded.includes(key), toggle: () => toggleMore(key) },
+						key,
+					);
+				}),
 			),
 		],
 	);
+}
+
+export function cardKey(box: IgnorableLintBox): string {
+	return `${box.rule}:${box.lint.span.start}:${box.lint.span.end}`;
 }
