@@ -24,7 +24,7 @@ import {
 	isGoogleDocsSource,
 	isGoogleDocsSourceSyncing,
 } from './googleDocsAdapter';
-import { type LintKind, lintKindColor } from './lintKindColor';
+import { type LintKind, lintKindUnderlineColor } from './lintKindColor';
 import RenderBox, { FIXED_FRAME_MARKER_ID, type FixedFrame } from './RenderBox';
 import type SourceElement from './SourceElement';
 
@@ -56,10 +56,9 @@ export default class Highlights {
 
 	/** Used for CSS highlight API */
 	private insertHighlightStyle(tag: string, kind: LintKind) {
-		const color = lintKindColor(kind);
-		const squiggly = this.underlineStyle === 'squiggly';
-		const textDecor = squiggly ? `underline ${color} wavy 1px` : `underline ${color} solid 2px`;
-		const backgroundColor = squiggly ? 'transparent' : `${color}22`;
+		// Both styles draw harper+ Obsidian's solid 3px bar; `web` adds its light blue tint.
+		const textDecor = `underline ${lintKindUnderlineColor(kind)} solid 3px`;
+		const backgroundColor = this.underlineStyle === 'web' ? WEB_TINT : 'transparent';
 
 		const styleId = `harper-highlight-style-${kind}`;
 		// Check for our own element rather than the id: edited content can carry an element with the
@@ -72,6 +71,7 @@ export default class Highlights {
 		style.textContent = `
       ::highlight(${tag}) {
         text-decoration: ${textDecor};
+        text-underline-offset: 5px;
         background-color: ${backgroundColor};
       }
     `;
@@ -265,9 +265,8 @@ export default class Highlights {
 					style: {
 						...positionStyle,
 						width: `${box.width / scale.x}px`,
-						height: `${box.height / scale.y}px`,
 						pointerEvents: 'none',
-						...underlineBoxStyle(box.lint.lint_kind, this.underlineStyle),
+						...underlineBoxStyle(box.lint.lint_kind, this.underlineStyle, box.height / scale.y),
 					},
 					id: 'harper-highlight',
 					attributes: {
@@ -324,21 +323,34 @@ export default class Highlights {
 
 export type UnderlineStyle = 'web' | 'squiggly';
 
+/** harper+ Obsidian's `.harper-web-style` background. */
+const WEB_TINT = 'rgba(143,176,247,0.10)';
+const BAR_THICKNESS = 3;
+
 /**
- * Overlay styles. The squiggle is the Obsidian plugin's tile (`lint.ts`): a 6×3 SVG wave
- * repeated along the bottom edge, with no background fill.
+ * Overlay styles. harper+ Obsidian (`obsidianAi.ts` UNDERLINE_CSS) draws every lint, squiggly or
+ * web style, as `text-decoration: underline 3px; text-underline-offset: 5px`. A box has no text,
+ * so the bar is a background strip placed where that decoration lands. Measured on screen, Obsidian
+ * starts the bar 4.5px below the glyph baseline; the baseline is about 0.85 of the text box height
+ * down (16.2px in Gecko's 19px box for 16px text). The box grows to hold the bar; `web` tints
+ * only the text box.
  */
-function underlineBoxStyle(kind: LintKind, style: UnderlineStyle): Record<string, string> {
-	const color = lintKindColor(kind);
-	if (style === 'squiggly') {
-		const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="6" height="3"><path d="m0 2.5 l2 -1.5 l1 0 l2 1.5 l1 0" stroke="${color}" fill="none" stroke-width="1"/></svg>`;
-		return {
-			backgroundImage: `url("data:image/svg+xml,${encodeURIComponent(svg)}")`,
-			backgroundPosition: 'left bottom',
-			backgroundRepeat: 'repeat-x',
-		};
-	}
-	return { borderBottom: `2px solid ${color}`, backgroundColor: `${color}22` };
+function underlineBoxStyle(
+	kind: LintKind,
+	style: UnderlineStyle,
+	height: number,
+): Record<string, string> {
+	const color = lintKindUnderlineColor(kind);
+	const barTop = 0.85 * height + 4.25;
+	const layers = [
+		`linear-gradient(${color}, ${color}) 0 ${barTop}px / 100% ${BAR_THICKNESS}px no-repeat`,
+	];
+	if (style === 'web')
+		layers.push(`linear-gradient(${WEB_TINT}, ${WEB_TINT}) 0 0 / 100% ${height}px no-repeat`);
+	return {
+		height: `${barTop + BAR_THICKNESS}px`,
+		background: layers.join(', '),
+	};
 }
 
 function framesEqual(a: FixedFrame | null, b: FixedFrame): boolean {

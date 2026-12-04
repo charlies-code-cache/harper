@@ -28,6 +28,39 @@ const LINT_KIND_COLORS = {
 	WordOrder: '#4D4DFF', // Royal blue
 } as const satisfies Record<LintKind, string>;
 
+/**
+ * Underline colors of the harper+ Obsidian plugin (`obsidianAi.ts` UNDERLINE_GROUPS), which
+ * override its per-kind colors: soft pink for correctness, light blue for clarity, green for
+ * engagement, lavender for delivery.
+ */
+const UNDERLINE_GROUP_COLORS: [LintKind[], string][] = [
+	[
+		[
+			'Agreement',
+			'BoundaryError',
+			'Capitalization',
+			'Eggcorn',
+			'Grammar',
+			'Malapropism',
+			'Punctuation',
+			'Spelling',
+			'Typo',
+		],
+		'#ef8a98',
+	],
+	[['Readability', 'Redundancy', 'Repetition', 'WordOrder'], '#8fb0f7'],
+	[['WordChoice', 'Enhancement', 'Style'], '#6fcf9e'],
+	[['Usage', 'Nonstandard', 'Regionalism', 'Formatting', 'Miscellaneous'], '#b79cf3'],
+];
+
+/** The underline color for a lint kind; light blue for kinds outside the groups, as in Obsidian. */
+export function lintKindUnderlineColor(lintKindKey: string): string {
+	return (
+		UNDERLINE_GROUP_COLORS.find(([kinds]) => kinds.includes(lintKindKey as LintKind))?.[1] ??
+		'#8fb0f7'
+	);
+}
+
 // Export the array of all lint kind names
 export const LINT_KINDS = Object.keys(LINT_KIND_COLORS) as LintKind[];
 
