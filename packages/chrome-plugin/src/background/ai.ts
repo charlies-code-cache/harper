@@ -116,6 +116,11 @@ export async function handleAiRequest(
 			);
 			return { kind: 'aiRewrites', status };
 		}
+		case 'aiPeekRewrites':
+			return {
+				kind: 'aiPeek',
+				status: engine.peek<string[]>(engine.rewriteKey(req.target, req.goal)) ?? null,
+			};
 		case 'aiIgnore':
 			if (!settings.ignored.includes(req.id)) {
 				await saveSettings({ ignored: [...settings.ignored, req.id] });

@@ -541,6 +541,11 @@ export default class LintFramework {
 		return this.targets.get(target) === identity;
 	}
 
+	/** Whether a harper+ card is open (re-linting can close it). */
+	public isCardOpen(): boolean {
+		return (this.cardHandler?.openKeys().length ?? 0) > 0;
+	}
+
 	/** Return the last known ignorable lint boxes rendered on-screen. */
 	public getLastIgnorableLintBoxes(): IgnorableLintBox[] {
 		return this.lastLintBoxes;

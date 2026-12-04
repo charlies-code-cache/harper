@@ -71,7 +71,10 @@ const fw = new LintFramework(
 	{ popupStyle: 'card' },
 );
 
-onAiFindingsChanged(() => fw.update());
+onAiFindingsChanged(
+	() => fw.update(),
+	() => fw.isCardOpen(),
+);
 
 /** An empty or invalid mask checks everything, rather than failing the whole lint. */
 function validMask(mask: string): string | undefined {

@@ -21,6 +21,8 @@ export type AiRequest =
 			goal?: RewriteGoal;
 			priority: Priority;
 	  }
+	/** The background's status for a fix rewrite without queuing one (Obsidian's `ai.peek`). */
+	| { kind: 'aiPeekRewrites'; target: string; goal: RewriteGoal }
 	| { kind: 'aiIgnore'; id: string }
 	| { kind: 'aiClearIgnored' }
 	| { kind: 'aiListModels'; url?: string }
@@ -32,6 +34,8 @@ export type AiResponse =
 	/** Background -> content script: new AI findings landed (or a paragraph is ready to scan). */
 	| { kind: 'aiChanged' }
 	| { kind: 'aiRewrites'; status: Status<string[]> }
+	/** null when no rewrite was ever requested for that target. */
+	| { kind: 'aiPeek'; status: Status<string[]> | null }
 	| { kind: 'aiModels'; models: { id: string; label: string }[]; error?: string }
 	| { kind: 'aiTest'; ok: boolean; message: string }
 	| { kind: 'unit' };

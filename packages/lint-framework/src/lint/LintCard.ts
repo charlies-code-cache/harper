@@ -540,5 +540,5 @@ export default function LintCard(props: {
 }
 
 export function cardKey(box: IgnorableLintBox): string {
-	return `${box.rule}:${box.lint.span.start}:${box.lint.span.end}`;
+	return `${box.rule}:${box.lint.span.start}:${box.lint.span.end}:${box.lint.underline?.start ?? ''}`;
 }

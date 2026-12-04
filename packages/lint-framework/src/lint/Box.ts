@@ -180,7 +180,8 @@ export function lintBoxKey(box: IgnorableLintBox): string {
 		id = nextSourceId++;
 		sourceIds.set(box.source, id);
 	}
-	return `${id}:${box.rule}:${box.lint.span.start}:${box.lint.span.end}`;
+	// Pieces of one split lint share its span and differ in what they underline.
+	return `${id}:${box.rule}:${box.lint.span.start}:${box.lint.span.end}:${box.lint.underline?.start ?? ''}`;
 }
 
 /** Order lints the way a reader meets them: by source element in DOM order, then by offset. */

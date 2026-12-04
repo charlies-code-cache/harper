@@ -72,12 +72,36 @@ async function send(req: AiRequest): Promise<AiResponse | undefined> {
 
 // ---------- AI findings as lints ----------
 
-/** Runs `relint` whenever the background says AI findings changed, as Obsidian's onChange re-lints. */
-export function onAiFindingsChanged(relint: () => void) {
+/** Re-lints once no card is open (set by `onAiFindingsChanged`). */
+let relintWhenIdle: () => void = () => {};
+/** Whether a card is open (set by `onAiFindingsChanged`). */
+let cardIsOpen: () => boolean = () => false;
+
+/**
+ * Runs `relint` whenever the background says AI findings changed, as Obsidian's onChange re-lints,
+ * and when a rewrite lands that splits a lint. Like Obsidian it waits while a card is open,
+ * because re-linting closes it.
+ */
+export function onAiFindingsChanged(relint: () => void, cardOpen: () => boolean) {
+	cardIsOpen = cardOpen;
+	let queued = false;
+	const later = () => {
+		if (cardOpen()) {
+			setTimeout(later, 1500);
+			return;
+		}
+		queued = false;
+		relint();
+	};
+	relintWhenIdle = () => {
+		if (queued) return;
+		queued = true;
+		later();
+	};
 	chrome.runtime.onMessage.addListener((msg: AiResponse | undefined) => {
 		if (msg?.kind !== 'aiChanged') return;
 		scanCache.clear();
-		relint();
+		relintWhenIdle();
 	});
 }
 
@@ -170,13 +194,13 @@ export function withAiLints(
 		const { scanScope, ...options } = providerOptions ?? {};
 		const groups = await harper(text, domain, providerOptions && options);
 		if (!settings.enabled || text.length < 40 || options?.language === 'typst') {
-			return anchorLongLints(groups);
+			return splitLints(groups);
 		}
 		if (settings.timing === 'prefetch') prefetchRewrites(groups, domain);
-		if (!settings.clarity && !settings.wordChoice) return anchorLongLints(groups);
+		if (!settings.clarity && !settings.wordChoice) return splitLints(groups);
 
 		const findings = await scanFindings(text, domain, scanScope);
-		if (findings.length === 0) return anchorLongLints(groups);
+		if (findings.length === 0) return splitLints(groups);
 
 		const harperLints = Object.values(groups).flat();
 		const merged: UnpackedLintGroups = { ...groups };
@@ -190,25 +214,54 @@ export function withAiLints(
 			const rule = `${AI_RULE_PREFIX}${findingLabel(f.type).replace(/\W/g, '')}`;
 			(merged[rule] ??= []).push(...findingLints(f, text));
 		}
-		return anchorLongLints(merged);
+		return splitLints(merged);
 	};
 }
 
 /**
- * The rest of Obsidian's `splitForDisplay` for Harper lints: a lint longer than four words is
- * underlined on its first three words only (its card and fixes still cover the whole lint).
- * Left whole when its AI rewrite is already known, as Obsidian then underlines the whole sentence.
+ * The rest of Obsidian's `splitForDisplay`, for Harper lints. A lint whose card is an AI rewrite
+ * (no Harper fix) gets one underline per edit once the rewrite is known, or its whole sentence when
+ * the rewrite changes too much to split; until then, and for any other lint longer than four
+ * words, only its first three words are underlined. Fixes and the card still cover the whole lint.
  */
-function anchorLongLints(groups: UnpackedLintGroups): UnpackedLintGroups {
+function splitLints(groups: UnpackedLintGroups): UnpackedLintGroups {
 	const out: UnpackedLintGroups = {};
 	for (const [rule, lints] of Object.entries(groups)) {
 		out[rule] = rule.startsWith(AI_RULE_PREFIX)
 			? lints
-			: lints.map((lint) =>
-					rewriteKnown(lint, rule) ? lint : { ...lint, underline: anchorRange(lint.problem_text) },
-				);
+			: lints.flatMap((lint) => splitLint(lint, rule));
 	}
 	return out;
+}
+
+/** Rewrite keys whose lints have been split; they stay split even while a card is open. */
+const settled = new Set<string>();
+
+function splitLint(lint: UnpackedLint, rule: string): UnpackedLint[] {
+	if (lint.suggestions.length === 0 && wantsRewrites(lint, rule)) {
+		const { job, span, key } = jobFor(lint);
+		const status = rewriteCache.get(key);
+		// LintFramework re-lints often, but a split that closed an open card would be jarring:
+		// like Obsidian, which does not re-lint while a card is open, wait for it to close.
+		if (status?.state === 'ready' && (settled.has(key) || !cardIsOpen())) {
+			settled.add(key);
+			// `underline` is relative to the lint, the edits to its sentence.
+			const rel = span.start - lint.span.start;
+			const clusters = rewriteClusters(job.target, status.value[0]);
+			if (clusters == null) {
+				return [{ ...lint, underline: { start: rel, end: rel + job.target.length } }];
+			}
+			return clusters.map((c) => {
+				const lead = c.before.length - c.before.trimStart().length;
+				const trail = c.before.length - c.before.trimEnd().length;
+				const start = rel + c.from + lead;
+				return { ...lint, underline: { start, end: Math.max(start + 1, rel + c.to - trail) } };
+			});
+		}
+		if (status == null) watchRewrite(key, job);
+	}
+	const underline = anchorRange(lint.problem_text);
+	return [underline ? { ...lint, underline } : lint];
 }
 
 /** Obsidian's `anchorRange`: the first three words of a flag longer than four, else undefined. */
@@ -219,10 +272,44 @@ function anchorRange(problem: string): { start: number; end: number } | undefine
 	return { start: 0, end: third.index! + third[0].length };
 }
 
-/** A Harper lint whose card is an AI rewrite (no fix of its own) that has already landed. */
-function rewriteKnown(lint: UnpackedLint, rule: string): boolean {
-	if (lint.suggestions.length > 0 || !wantsRewrites(lint, rule)) return false;
-	return rewriteCache.get(jobFor(lint).key)?.state === 'ready';
+/** The edit of a split lint's AI rewrite that its underline marks (Obsidian's per-piece `focus`). */
+function focusFor(lint: UnpackedLint): { from: number; to: number } | null {
+	const u = lint.underline;
+	const { job, span, key } = jobFor(lint);
+	const status = rewriteCache.get(key);
+	if (u == null || status?.state !== 'ready') return null;
+	const clusters = rewriteClusters(job.target, status.value[0]);
+	const pos = u.start - (span.start - lint.span.start);
+	const c = [...(clusters ?? [])].reverse().find((c) => c.from <= pos);
+	return c ? { from: c.from, to: c.to } : null;
+}
+
+const watched = new Set<string>();
+
+/**
+ * Obsidian's `watchKey`: re-lints once a queued rewrite lands so its edits get their own
+ * underlines. Rewrites nobody asked for yet are not watched (the next lint pass looks again).
+ */
+function watchRewrite(key: string, job: RewriteJob) {
+	if (watched.has(key)) return;
+	watched.add(key);
+	const step = async () => {
+		if (!rewriteCache.has(key)) {
+			const r = await send({ kind: 'aiPeekRewrites', target: job.target, goal: fixGoal(job) });
+			const status = r?.kind === 'aiPeek' ? r.status : null;
+			if (status?.state === 'pending') {
+				setTimeout(step, 1000);
+				return;
+			}
+			watched.delete(key);
+			if (status == null || rewriteCache.has(key)) return;
+			rewriteCache.set(key, status);
+			for (const cb of rewriteListeners.get(key) ?? []) cb();
+		} else watched.delete(key);
+		relintWhenIdle();
+	};
+	// Give a prefetch or hover request sent in this lint pass time to reach the background.
+	setTimeout(step, 500);
 }
 
 /** Routes "Dismiss" on an AI finding to the AI ignore list; returns false for Harper lints. */
@@ -293,7 +380,11 @@ function jobFor(lint: UnpackedLint) {
 	};
 	// Span in the element's own coordinates, for applying the rewrite.
 	const span = { start: sentence.from - at.delta, end: sentence.to - at.delta };
-	return { job, span, key: rewriteKey(job.target, { kind: 'fix', problem: job.problem }) };
+	return { job, span, key: rewriteKey(job.target, fixGoal(job)) };
+}
+
+function fixGoal(job: RewriteJob): RewriteGoal {
+	return { kind: 'fix', problem: job.problem };
 }
 
 /** Who to tell when a rewrite status lands, keyed like `rewriteCache`. */
@@ -446,6 +537,8 @@ export function aiCardSection(
 				words: words.map((w) => ({ start: w.from, end: w.to })),
 			}),
 		onResize,
+		// A rewrite that lands while the card is open splits the lint once the card closes.
+		onReady: () => relintWhenIdle(),
 	};
 
 	if (box.rule.startsWith(AI_RULE_PREFIX)) {
@@ -480,8 +573,9 @@ export function aiCardSection(
 	const target = { from: span.start, to: span.end, text: job.target, context: job.context };
 	return renderRewriteSection({
 		...common,
-		goal: { kind: 'fix', problem: job.problem },
+		goal: fixGoal(job),
 		primary: lint.suggestions.length === 0,
+		focus: focusFor(lint),
 		resolve: () => target,
 	});
 }
