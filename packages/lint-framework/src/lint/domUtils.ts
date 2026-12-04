@@ -105,7 +105,7 @@ const BLOCK_TAGS =
  */
 export function lintLeaves(target: Node): (Node | null)[] {
 	const leaves = leafNodes(target);
-	if (!(target instanceof Element) || target.querySelector(BLOCK_TAGS) == null) {
+	if (!(target instanceof Element) || !hasNestedBlocks(target)) {
 		return leaves;
 	}
 	const out: (Node | null)[] = [];
@@ -122,9 +122,14 @@ export function lintLeaves(target: Node): (Node | null)[] {
 	return out;
 }
 
-/** Whether `target` lints only its own loose text (see `lintLeaves`). */
+/** Whether `target` lints only its own loose text (see `lintLeaves`). A CodeMirror content
+ * element never does: its `.cm-line` divs are its lines, not targets of their own. */
 export function hasNestedBlocks(target: Node): boolean {
-	return target instanceof Element && target.querySelector(BLOCK_TAGS) != null;
+	return (
+		target instanceof Element &&
+		!target.classList.contains('cm-content') &&
+		target.querySelector(BLOCK_TAGS) != null
+	);
 }
 
 /** The text a contenteditable target lints, counted the way `getRangeForTextSpan` maps it back. */
