@@ -85,10 +85,22 @@ export function domRectToBox(rect: DOMRect): Box {
 	};
 }
 
+/**
+ * Whether `inner`'s bottom edge lies within `outer`. Allows a sub-pixel slack: a range's bounding
+ * rect can end a few hundred-thousandths of a pixel above its last line's rect, which would
+ * otherwise drop the last line of a wrapped underline.
+ */
 export function isBottomEdgeInBox(inner: Box, outer: Box): boolean {
+	const slack = 0.01;
+	const grown = {
+		x: outer.x - slack,
+		y: outer.y - slack,
+		width: outer.width + 2 * slack,
+		height: outer.height + 2 * slack,
+	};
 	const leftBottom: [number, number] = [inner.x, inner.y + inner.height];
 	const rightBottom: [number, number] = [inner.x + inner.width, inner.y + inner.height];
-	return isPointInBox(leftBottom, outer) && isPointInBox(rightBottom, outer);
+	return isPointInBox(leftBottom, grown) && isPointInBox(rightBottom, grown);
 }
 
 export function closestBox(target: Box, boxes: Box[]): number {
