@@ -102,6 +102,7 @@ export default function computeLintBoxes(
 				applyAt: (span, text) => replaceValue(el, span, text),
 				ignoreLint: opts.ignoreLint ? () => opts.ignoreLint!(lint.context_hash) : undefined,
 				selectSpan: () => selectSpan(el, lint.span),
+				placeCaret: (offset) => placeCaret(el, offset),
 				spanRects: (span) => spanRects(el, span),
 			});
 		}
@@ -234,6 +235,13 @@ function selectSpan(el: HTMLElement, span: { start: number; end: number }) {
 	focusable?.focus({ preventScroll: true });
 	sel.removeAllRanges();
 	sel.addRange(range);
+}
+
+/** Collapse the caret at `offset`, but only when the editor already has focus (never steal it). */
+function placeCaret(el: HTMLElement, offset: number) {
+	const active = el.ownerDocument.activeElement;
+	if (!active || !(active === el || active.contains(el) || el.contains(active))) return;
+	selectSpan(el, { start: offset, end: offset });
 }
 
 function selectSpanInEditor(el: HTMLElement, span: { start: number; end: number }) {

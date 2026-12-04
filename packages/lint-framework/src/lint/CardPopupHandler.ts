@@ -319,6 +319,8 @@ export default class CardPopupHandler {
 			},
 			addToDictionary: (box) => {
 				this.close();
+				// Obsidian moves the caret to the end of the word before adding it.
+				box.placeCaret?.(box.lint.span.end);
 				void Promise.resolve(this.actions.addToUserDictionary?.([box.lint.problem_text]))
 					.then(() => this.actions.refresh?.())
 					.catch(console.error);
