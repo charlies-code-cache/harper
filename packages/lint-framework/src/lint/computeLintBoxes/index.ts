@@ -6,7 +6,7 @@ import {
 	isBottomEdgeInBox,
 	shrinkBoxToFit,
 } from '../Box';
-import { getRangeForTextSpan, getTextOffsetForPoint } from '../domUtils';
+import { getRangeForTextSpan, getTextOffsetForPoint, hasNestedBlocks, lintText } from '../domUtils';
 import {
 	getCkEditorRoot,
 	getCMRoot,
@@ -96,7 +96,7 @@ export default function computeLintBoxes(
 				applySuggestion: (sug: UnpackedSuggestion) => {
 					const current = isFormEl(el)
 						? (el as HTMLInputElement | HTMLTextAreaElement).value
-						: el.innerText;
+						: lintText(el);
 					replaceValue(el, lint.span, suggestionToReplacementText(sug, lint.span, current));
 				},
 				applyAt: (span, text) => replaceValue(el, span, text),
@@ -198,7 +198,8 @@ function selectionOffsets(el: HTMLElement): Offsets | null {
 }
 
 function textLength(el: HTMLElement): number {
-	return isFormEl(el) ? (el as HTMLTextAreaElement).value.length : (el.textContent ?? '').length;
+	if (isFormEl(el)) return (el as HTMLTextAreaElement).value.length;
+	return hasNestedBlocks(el) ? lintText(el).length : (el.textContent ?? '').length;
 }
 
 /**
@@ -461,7 +462,9 @@ function replaceGenericContentEditable(
 		}
 	}
 
-	// Fallback: replace entire content
+	// Fallback: replace entire content. Not for a host with nested blocks: its text is only the
+	// loose text beside them, and writing it back would wipe the paragraphs.
+	if (hasNestedBlocks(el)) return;
 	el.textContent = applySuggestion(el.innerText, span, {
 		kind: SuggestionKind.Replace,
 		replacement_text: replacementText,

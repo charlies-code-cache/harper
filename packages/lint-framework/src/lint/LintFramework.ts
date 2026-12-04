@@ -3,13 +3,13 @@ import { type Box, clipLintBox, closestBox, type IgnorableLintBox, visibleClipBo
 import CardPopupHandler, { type LintCommand } from './CardPopupHandler';
 import { isGoogleDocsTarget } from './computeLintBoxes/googleDocsUtilities';
 import computeLintBoxes from './computeLintBoxes/index';
-import { isHeading, isVisible } from './domUtils';
+import { isHeading, isVisible, lintText } from './domUtils';
 import ErrorPanel from './ErrorPanel';
 import { getCaretPosition, getCMRoot } from './editorUtils';
 import { getGoogleDocsLintWindows, MAX_LINT_TEXT_LENGTH } from './googleDocsLintWindows';
 import Highlights, { type UnderlineStyle } from './Highlights';
-import PopupHandler from './PopupHandler';
 import type { AiCardProvider } from './LintCard';
+import PopupHandler from './PopupHandler';
 import type { AiRewritesProvider } from './SuggestionBox';
 import { remapLintToCurrentSource } from './spanMapping';
 import type { UnpackedLint, UnpackedLintGroups } from './unpackLint';
@@ -606,7 +606,7 @@ export default class LintFramework {
 			text =
 				target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement
 					? target.value
-					: (target as HTMLElement).innerText;
+					: lintText(target as HTMLElement);
 		}
 
 		const newLineIndices: number[] = [];

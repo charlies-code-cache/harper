@@ -92,6 +92,55 @@ export function leafNodes(node: Node): Node[] {
 	return out;
 }
 
+const BLOCK_TAGS =
+	'p, div, li, ul, ol, h1, h2, h3, h4, h5, h6, blockquote, pre, table, section, article, figure';
+
+/**
+ * The leaves whose text a target lints, in order. A `null` entry stands for a line break.
+ *
+ * Normally that is every leaf. A target that holds nested blocks (an editing host whose caret
+ * left the last `<p>`, so typed text lands in a bare text node beside the paragraphs) lints only
+ * its own loose text: the nested blocks are targets of their own. Each run of skipped blocks
+ * counts as one line break, so loose text before and after them never joins into one word.
+ */
+export function lintLeaves(target: Node): (Node | null)[] {
+	const leaves = leafNodes(target);
+	if (!(target instanceof Element) || target.querySelector(BLOCK_TAGS) == null) {
+		return leaves;
+	}
+	const out: (Node | null)[] = [];
+	let skipped = false;
+	for (const leaf of leaves) {
+		if (getClosestBlockAncestor(leaf, target) !== target) {
+			skipped = true;
+			continue;
+		}
+		if (skipped && out.length > 0) out.push(null);
+		skipped = false;
+		out.push(leaf);
+	}
+	return out;
+}
+
+/** Whether `target` lints only its own loose text (see `lintLeaves`). */
+export function hasNestedBlocks(target: Node): boolean {
+	return target instanceof Element && target.querySelector(BLOCK_TAGS) != null;
+}
+
+/** The text a contenteditable target lints, counted the way `getRangeForTextSpan` maps it back. */
+export function lintText(target: HTMLElement): string {
+	if (!hasNestedBlocks(target)) return target.innerText;
+	return lintLeaves(target)
+		.map((leaf) =>
+			leaf == null || (leaf.nodeName === 'BR' && !(leaf as Element).closest('.cm-line'))
+				? '\n'
+				: leaf.nodeName === 'BR'
+					? ''
+					: (leaf.textContent ?? ''),
+		)
+		.join('');
+}
+
 /**
  * Given an element and a Span of text inside it, compute the Range that represents the region of the DOM represented.
  * Accounts for `<br>` elements which `innerText` converts to newlines.
@@ -100,7 +149,7 @@ export function leafNodes(node: Node): Node[] {
  * @param span
  */
 export function getRangeForTextSpan(target: Element, span: Span): Range | null {
-	const children = leafNodes(target);
+	const children = lintLeaves(target);
 
 	const range = document.createRange();
 	let traversed = 0;
@@ -108,7 +157,12 @@ export function getRangeForTextSpan(target: Element, span: Span): Range | null {
 	let startFound = false;
 
 	for (let i = 0; i < children.length; i++) {
-		const child = children[i] as HTMLElement;
+		const child = children[i] as HTMLElement | null;
+
+		if (child == null) {
+			traversed += 1;
+			continue;
+		}
 
 		if (child.nodeName === 'BR') {
 			traversed += child.closest('.cm-line') ? 0 : 1;
@@ -144,7 +198,11 @@ export function getTextOffsetForPoint(target: Element, node: Node, offset: numbe
 	point.collapse(true);
 
 	let traversed = 0;
-	for (const child of leafNodes(target)) {
+	for (const child of lintLeaves(target)) {
+		if (child == null) {
+			traversed += 1;
+			continue;
+		}
 		if (child === node && child.nodeType === Node.TEXT_NODE) return traversed + offset;
 		if (point.comparePoint(child, 0) >= 0) return traversed;
 		if (child.nodeName === 'BR') {
