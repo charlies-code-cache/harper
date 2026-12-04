@@ -3,7 +3,9 @@ import { type Box, type IgnorableLintBox, isPointInBox, lintBoxKey, uniqueLintBo
 import { nonEditableAncestor } from './domUtils';
 import { getCaretPosition } from './editorUtils';
 import LintCard, {
+	type AiCardSection,
 	canAddToDictionary,
+	cardKey,
 	type DiagnosticHandlers,
 	type LintCardActions,
 } from './LintCard';
@@ -47,6 +49,8 @@ type OpenCard = {
 	sourceText: string;
 	/** Cards (by `cardKey`) whose "See more" section is open. */
 	expanded: string[];
+	/** AI sections built for this card (by `cardKey`), kept so re-renders reuse the same nodes. */
+	ai: Map<string, AiCardSection | null>;
 };
 
 function inflate(box: Box, by: number): Box {
@@ -131,6 +135,7 @@ export default class CardPopupHandler {
 			pinned,
 			sourceText: anchor.lint.source,
 			expanded,
+			ai: same ? this.open!.ai : new Map(),
 		};
 		this.render();
 		if (!same) this.onOpenChange(keys);
@@ -417,6 +422,22 @@ export default class CardPopupHandler {
 		return true;
 	}
 
+	/** The AI part of a card, built once per open card (it fills itself in when results land). */
+	private aiSection(box: IgnorableLintBox): AiCardSection | null {
+		const open = this.open;
+		if (!open || !this.actions.aiCard) return null;
+		const key = cardKey(box);
+		if (!open.ai.has(key)) {
+			open.ai.set(
+				key,
+				this.actions.aiCard(box, () => {
+					if (this.open === open) this.render();
+				}),
+			);
+		}
+		return open.ai.get(key) ?? null;
+	}
+
 	private render() {
 		const host = this.renderBox.getShadowHost();
 		const children = [];
@@ -431,6 +452,7 @@ export default class CardPopupHandler {
 					handlers: this.handlers(),
 					expanded: this.open.expanded,
 					toggleMore: this.toggleMore,
+					aiSection: (box) => this.aiSection(box),
 				}),
 			);
 		}

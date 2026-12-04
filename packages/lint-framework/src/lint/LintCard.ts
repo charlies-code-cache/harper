@@ -14,10 +14,33 @@ import { wordDiff } from './wordDiff';
  * still uses `diagnosticNode`, like Obsidian's lint panel (`renderDiagnostic`).
  */
 
+/** The harper+ AI rewrite section of a card: shown under the suggestions and in "See more". */
+export type AiCardSection = { primary: Node; more: Node | null };
+
+/**
+ * Builds a lint's AI section, or null when it gets none. `onResize` re-places the card after the
+ * section changes size; it is called asynchronously.
+ */
+export type AiCardProvider = (box: IgnorableLintBox, onResize: () => void) => AiCardSection | null;
+
 export type LintCardActions = {
 	addToUserDictionary?: (words: string[]) => Promise<void>;
 	setRuleEnabled?: (ruleId: string, enabled: boolean) => Promise<void> | void;
+	aiCard?: AiCardProvider;
 };
+
+/** Mounts a DOM node that renders itself (the AI section) inside the virtual-dom card. */
+class NodeWidget {
+	readonly type = 'Widget';
+	constructor(private readonly node: Node) {}
+	init(): Node {
+		return this.node;
+	}
+	update(previous: NodeWidget, dom: Node): Node {
+		return previous.node === this.node ? dom : this.node;
+	}
+	destroy() {}
+}
 
 /** Obsidian shows the dictionary button for spelling lints only. */
 export function canAddToDictionary(box: IgnorableLintBox): boolean {
@@ -237,6 +260,7 @@ export function cardNode(
 	handlers: DiagnosticHandlers,
 	more: { open: boolean; toggle: () => void },
 	key?: string,
+	ai: AiCardSection | null = null,
 ): VNode {
 	const lint = box.lint;
 	const suggestions = lint.suggestions.slice(0, 3);
@@ -245,6 +269,7 @@ export function cardNode(
 
 	const moreChildren: VNode[] = [];
 	if (!showMessageNow) moreChildren.push(message);
+	if (ai?.more) moreChildren.push(new NodeWidget(ai.more) as unknown as VNode);
 	if (actions.setRuleEnabled && box.rule) {
 		moreChildren.push(
 			iconRow('', 'Disable this rule', () => handlers.disableRule(box), 'hp-row-small'),
@@ -261,13 +286,12 @@ export function cardNode(
 	return h('li', { key, className: 'hp-card', attributes: { 'data-lint-kind': lint.lint_kind } }, [
 		h('div', { className: 'hp-card-header' }, lint.lint_kind_pretty),
 		...(showMessageNow ? [message] : []),
-		h(
-			'div',
-			{ className: 'hp-card-body' },
-			suggestions.map((suggestion) =>
+		h('div', { className: 'hp-card-body' }, [
+			...suggestions.map((suggestion) =>
 				suggestionButton(box, suggestion, () => handlers.apply(box, suggestion)),
 			),
-		),
+			...(ai ? [new NodeWidget(ai.primary) as unknown as VNode] : []),
+		]),
 		h(
 			'div',
 			{ className: 'hp-card-more', style: { display: more.open ? '' : 'none' } },
@@ -329,15 +353,16 @@ export const DIAGNOSTIC_CSS = `
  * `--background-modifier-border` and `--background-modifier-hover` for the default light
  * ("moonstone") and dark ("obsidian") themes.
  */
+// Tone chips: Obsidian's `button` look; line-height is Chromium's "normal" for the system font (Gecko's is taller).
 const CARD_CSS = `
 :host, .harper-theme {
- --hp-bg:#ffffff; --hp-text:#222222; --hp-muted:#5c5c5c; --hp-border:#e0e0e0; --hp-hover:rgba(34,34,34,0.075);
+ --hp-bg:#ffffff; --hp-text:#222222; --hp-muted:#5c5c5c; --hp-border:#e0e0e0; --hp-hover:rgba(34,34,34,0.075); --hp-button:#e4e4e4;
  --harper-font:ui-sans-serif,-apple-system,BlinkMacSystemFont,system-ui,"Segoe UI",Roboto,"Inter Variable",Inter,"Apple Color Emoji","Segoe UI Emoji","Segoe UI Symbol",sans-serif;
  --harper-mono:ui-monospace,SFMono-Regular,"Cascadia Mono","Roboto Mono","DejaVu Sans Mono","Liberation Mono",Menlo,Monaco,Consolas,"Source Code Pro",monospace;
 }
 @media (prefers-color-scheme:dark) {
  :host, .harper-theme {
-  --hp-bg:#1c1c1c; --hp-text:#dadada; --hp-muted:#b3b3b3; --hp-border:#363636; --hp-hover:rgba(218,218,218,0.075);
+  --hp-bg:#1c1c1c; --hp-text:#dadada; --hp-muted:#b3b3b3; --hp-border:#363636; --hp-hover:rgba(218,218,218,0.075); --hp-button:#333333;
  }
 }
 .harper-card, .harper-card * { box-sizing:border-box; }
@@ -359,11 +384,13 @@ const CARD_CSS = `
 .hp-card-message p { margin:0; }
 .hp-card-message code { font-family:var(--harper-mono); }
 .hp-card-body { display:flex; flex-direction:column; gap:2px; }
-.hp-suggestion {
+.hp-suggestion, .harper-plus-ai-rewrite {
  all:unset; display:block; cursor:pointer; font-size:1.12em; line-height:1.5; padding:4px 6px; margin:0 -6px;
  border-radius:6px; white-space:normal; color:var(--hp-text);
 }
-.hp-suggestion:hover { background:var(--hp-hover); }
+.hp-suggestion:hover, .harper-plus-ai-rewrite:hover { background:var(--hp-hover); }
+.harper-plus-ai-alt .harper-plus-ai-rewrite { font-size:1em; }
+.hp-cluster-context { color:var(--hp-muted); }
 .hp-suggestion:focus-visible, .hp-row:focus-visible { outline:2px solid var(--hp-text); outline-offset:1px; }
 .hp-card-rows { display:flex; flex-direction:column; margin-top:4px; }
 .hp-row {
@@ -374,8 +401,17 @@ const CARD_CSS = `
 .hp-row-icon { display:inline-flex; width:18px; justify-content:center; }
 .hp-row-small { font-size:0.85em; padding:4px 6px; }
 .hp-card-more { display:flex; flex-direction:column; gap:6px; padding-top:6px; border-top:1px solid var(--hp-border); }
-.hp-diff-del { color:#d93838; text-decoration:line-through; text-decoration-color:#d93838; background-color:#d9383814; }
-.hp-diff-ins { color:#4a6ee0; font-weight:600; text-decoration:none; background-color:#4a6ee014; }
+.harper-plus-ai, .harper-plus-ai-alt { display:flex; flex-direction:column; gap:2px; }
+.harper-plus-ai-label { font-size:0.8em; color:var(--hp-muted); margin-top:2px; }
+.harper-plus-ai-loading, .harper-plus-ai-error { font-size:0.85em; opacity:0.75; font-style:italic; }
+.harper-plus-ai-tones { display:flex; flex-wrap:wrap; align-items:center; gap:4px; margin-top:2px; }
+.harper-plus-ai-chip {
+ font:inherit; font-size:0.78em; line-height:1.162; padding:1px 8px; height:auto; margin:0; border:none; border-radius:999px;
+ cursor:pointer; background:var(--hp-button); color:var(--hp-text); box-shadow:none;
+}
+.harper-plus-ai-chip.is-active { background:#8a5cf5; color:white; }
+.hp-diff-del, .harper-plus-diff-del { color:#d93838; text-decoration:line-through; text-decoration-color:#d93838; background-color:#d9383814; }
+.hp-diff-ins, .harper-plus-diff-ins { color:#4a6ee0; font-weight:600; text-decoration:none; background-color:#4a6ee014; }
 `;
 
 const VIEWPORT_MARGIN = 8;
@@ -448,8 +484,17 @@ export default function LintCard(props: {
 	/** Keys (from `cardKey`) of the cards whose "See more" section is open. */
 	expanded?: readonly string[];
 	toggleMore?: (key: string) => void;
+	aiSection?: (box: IgnorableLintBox) => AiCardSection | null;
 }): VNode {
-	const { boxes, anchor, actions, handlers, expanded = [], toggleMore = () => {} } = props;
+	const {
+		boxes,
+		anchor,
+		actions,
+		handlers,
+		expanded = [],
+		toggleMore = () => {},
+		aiSection = () => null,
+	} = props;
 	return h(
 		'div',
 		{
@@ -471,6 +516,7 @@ export default function LintCard(props: {
 						handlers,
 						{ open: expanded.includes(key), toggle: () => toggleMore(key) },
 						key,
+						aiSection(box),
 					);
 				}),
 			),

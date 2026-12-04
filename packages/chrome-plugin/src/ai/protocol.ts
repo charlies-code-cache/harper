@@ -1,4 +1,5 @@
 import type { Finding, Priority, Status } from '@hp-ai/AiEngine';
+import type { RewriteGoal } from '@hp-ai/prompts';
 import type { AiSettings } from '@hp-ai/settings';
 
 /** chrome.storage.local key holding the Harper Plus AI settings (an `AiSettings` object). */
@@ -15,6 +16,8 @@ export type AiRequest =
 			target: string;
 			context: string;
 			problem: string;
+			/** The rewrite goal; a plain fix for `problem` when absent. */
+			goal?: RewriteGoal;
 			priority: Priority;
 	  }
 	| { kind: 'aiIgnore'; id: string }

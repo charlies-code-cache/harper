@@ -25,8 +25,11 @@ export type RewriteTarget = Range & {
 	trail?: string;
 };
 
+/** The parts of `AiEngine` a rewrite section uses; the browser extension proxies them to its background page. */
+export type RewriteEngine = Pick<AiEngine, 'requestRewrites' | 'subscribe' | 'peek'>;
+
 export type RewriteSectionOptions = {
-	engine: AiEngine;
+	engine: RewriteEngine;
 	settings: AiSettings;
 	/** Resolves the target against the editor's current document, or null if it is gone. */
 	resolve: () => RewriteTarget | null;

@@ -1,10 +1,12 @@
-import type { Status } from '@hp-ai/AiEngine';
+import type { Priority, Status } from '@hp-ai/AiEngine';
+import { type RewriteEngine, renderRewriteSection } from '@hp-ai/aiUi';
 import { wordDiff } from '@hp-ai/diff';
-import { type FindingType, findingLabel } from '@hp-ai/prompts';
+import { type FindingType, findingLabel, goalKey, type RewriteGoal } from '@hp-ai/prompts';
 import { type AiSettings, withAiDefaults } from '@hp-ai/settings';
 import { lineAround, sentenceAround } from '@hp-ai/text';
 import { SuggestionKind } from 'harper.js';
 import type {
+	AiCardSection,
 	AiRewriteSection,
 	IgnorableLintBox,
 	UnpackedLint,
@@ -119,8 +121,7 @@ export function withAiLints(
 			if (text.slice(f.from, f.to) !== f.quote) continue;
 			// An AI flag on words Harper already flags would only stack a second underline.
 			const overlaps = harperLints.some(
-				(h) =>
-					f.from < h.span.end && f.to > h.span.start && h.span.end - h.span.start < 60,
+				(h) => f.from < h.span.end && f.to > h.span.start && h.span.end - h.span.start < 60,
 			);
 			if (overlaps) continue;
 			const rule = `${AI_RULE_PREFIX}${findingLabel(f.type).replace(/\W/g, '')}`;
@@ -198,17 +199,29 @@ function jobFor(lint: UnpackedLint) {
 	};
 	// Span in the element's own coordinates, for applying the rewrite.
 	const span = { start: sentence.from - at.delta, end: sentence.to - at.delta };
-	return { job, span, key: `${job.problem}\u0000${job.target}` };
+	return { job, span, key: rewriteKey(job.target, { kind: 'fix', problem: job.problem }) };
 }
 
-function poll(key: string, job: RewriteJob, priority: 'hover' | 'prefetch', onDone?: () => void) {
+/** Who to tell when a rewrite status lands, keyed like `rewriteCache`. */
+const rewriteListeners = new Map<string, Set<() => void>>();
+
+function rewriteKey(target: string, goal: RewriteGoal): string {
+	return `${goalKey(goal)}\u0000${target}`;
+}
+
+function poll(
+	key: string,
+	job: RewriteJob & { goal?: RewriteGoal },
+	priority: Priority,
+	onDone?: () => void,
+) {
 	if (inflight.has(key)) return;
 	inflight.add(key);
 	const step = async () => {
 		const r = await send({ kind: 'aiRewrites', domain: location.hostname, ...job, priority });
 		const status: Status<string[]> =
 			r?.kind === 'aiRewrites' ? r.status : { state: 'error', message: 'Harper Plus is reloading' };
-		if (status.state === 'pending' && priority === 'hover') {
+		if (status.state === 'pending' && priority !== 'prefetch') {
 			setTimeout(step, 700);
 			return;
 		}
@@ -216,6 +229,7 @@ function poll(key: string, job: RewriteJob, priority: 'hover' | 'prefetch', onDo
 		if (status.state !== 'pending') {
 			rewriteCache.set(key, status);
 			onDone?.();
+			for (const cb of rewriteListeners.get(key) ?? []) cb();
 		}
 	};
 	void step();
@@ -263,7 +277,8 @@ export function aiRewriteSection(
 		poll(key, job, 'hover', () => setTimeout(rerender, 0));
 		return { heading, state: 'pending', options: [] };
 	}
-	if (status.state === 'error') return { heading, state: 'error', message: status.message, options: [] };
+	if (status.state === 'error')
+		return { heading, state: 'error', message: status.message, options: [] };
 	if (status.state === 'pending') return { heading, state: 'pending', options: [] };
 	return {
 		heading,
@@ -274,4 +289,59 @@ export function aiRewriteSection(
 			apply: () => box.applyAt!(span, rewrite),
 		})),
 	};
+}
+
+/**
+ * `AiEngine`'s rewrite calls for the Obsidian rewrite section, answered by the background page.
+ * Statuses are polled while pending and cached here, so reopening a card is instant.
+ */
+const proxyEngine: RewriteEngine = {
+	requestRewrites(target, context, goal, priority) {
+		const key = rewriteKey(target, goal);
+		const cached = rewriteCache.get(key);
+		if (cached) return { key, status: cached };
+		const problem = goal.kind === 'fix' ? goal.problem : '';
+		poll(key, { target, context, problem, goal }, priority);
+		return { key, status: { state: 'pending' } };
+	},
+	subscribe(key, cb) {
+		let set = rewriteListeners.get(key);
+		if (!set) {
+			set = new Set();
+			rewriteListeners.set(key, set);
+		}
+		set.add(cb);
+		return () => set?.delete(cb);
+	},
+	peek<T>(key: string) {
+		return rewriteCache.get(key) as Status<T> | undefined;
+	},
+};
+
+/**
+ * The AI part of the harper+ hover card, built by the Obsidian plugin's own
+ * `renderRewriteSection` with the same options `State.ts` gives Harper lints.
+ */
+export function aiCardSection(box: IgnorableLintBox, onResize: () => void): AiCardSection | null {
+	const lint = box.lint;
+	const applyAt = box.applyAt;
+	if (!applyAt || !wantsRewrites(lint, box.rule)) return null;
+	const { job, span } = jobFor(lint);
+	const target = { from: span.start, to: span.end, text: job.target, context: job.context };
+	const apply = (from: number, to: number, text: string) => {
+		void Promise.resolve(applyAt({ start: from, end: to }, text)).catch(console.error);
+		return true;
+	};
+	return renderRewriteSection({
+		engine: proxyEngine,
+		settings,
+		goal: { kind: 'fix', problem: job.problem },
+		showTones: settings.toneRewrites,
+		primary: lint.suggestions.length === 0,
+		focus: null,
+		resolve: () => target,
+		apply: (t, text) => apply(t.from, t.to, text),
+		applyRange: (from, to, _expected, text) => apply(from, to, text),
+		onResize,
+	});
 }

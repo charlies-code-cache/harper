@@ -9,6 +9,7 @@ import { getCaretPosition, getCMRoot } from './editorUtils';
 import { getGoogleDocsLintWindows, MAX_LINT_TEXT_LENGTH } from './googleDocsLintWindows';
 import Highlights, { type UnderlineStyle } from './Highlights';
 import PopupHandler from './PopupHandler';
+import type { AiCardProvider } from './LintCard';
 import type { AiRewritesProvider } from './SuggestionBox';
 import { remapLintToCurrentSource } from './spanMapping';
 import type { UnpackedLint, UnpackedLintGroups } from './unpackLint';
@@ -82,6 +83,8 @@ type FrameworkActions = {
 	reportError?: (lint: UnpackedLint, ruleId: string) => Promise<void>;
 	setRuleEnabled?: (ruleId: string, enabled: boolean) => Promise<void> | void;
 	aiRewrites?: AiRewritesProvider;
+	/** The AI section of the harper+ hover card (`popupStyle: 'card'`). */
+	aiCard?: AiCardProvider;
 	/** Obsidian's "Toggle automatic grammar checking": pause or resume Harper here. */
 	toggleAutoLint?: () => Promise<void>;
 };
@@ -183,6 +186,7 @@ export default class LintFramework {
 			const cardActions = {
 				addToUserDictionary: actions.addToUserDictionary,
 				setRuleEnabled: actions.setRuleEnabled,
+				aiCard: actions.aiCard,
 				refresh: () => this.requestLintUpdate(true),
 			};
 			const cardHandler = new CardPopupHandler(cardActions, (keys) =>

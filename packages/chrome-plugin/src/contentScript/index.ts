@@ -8,7 +8,13 @@ import {
 } from 'lint-framework';
 import isSubstack from '../isSubstack';
 import isWordPress from '../isWordPress';
-import { aiRewriteSection, disableAiRule, ignoreAiFinding, withAiLints } from '../ai/contentAi';
+import {
+	aiCardSection,
+	aiRewriteSection,
+	disableAiRule,
+	ignoreAiFinding,
+	withAiLints,
+} from '../ai/contentAi';
 import ProtocolClient from '../ProtocolClient';
 import { getUiSettings, onStorageKeysChanged, UI_SETTINGS_DEFAULTS } from '../uiSettings';
 import { createGoogleDocsBridgeSync, isGoogleDocsPage } from './googleDocs';
@@ -52,6 +58,7 @@ const fw = new LintFramework(
 			fw.update();
 		},
 		aiRewrites: aiRewriteSection,
+		aiCard: aiCardSection,
 		// Same switch as the toolbar popup's power button for this site.
 		toggleAutoLint: async () => {
 			const domain = window.location.hostname.replace(/^www\./, '');

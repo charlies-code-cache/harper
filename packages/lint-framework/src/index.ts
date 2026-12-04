@@ -14,6 +14,7 @@ export {
 } from './lint/LintFramework';
 export * from './lint/lintKindColor';
 export { default as PopupHandler } from './lint/PopupHandler';
+export type { AiCardProvider, AiCardSection } from './lint/LintCard';
 export type { AiRewriteOption, AiRewriteSection, AiRewritesProvider } from './lint/SuggestionBox';
 export { default as RenderBox } from './lint/RenderBox';
 export * from './lint/unpackLint';

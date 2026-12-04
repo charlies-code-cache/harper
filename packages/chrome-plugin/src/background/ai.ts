@@ -83,7 +83,7 @@ export async function handleAiRequest(
 			const { status } = engine.requestRewrites(
 				req.target,
 				req.context,
-				{ kind: 'fix', problem: req.problem },
+				req.goal ?? { kind: 'fix', problem: req.problem },
 				req.priority,
 			);
 			return { kind: 'aiRewrites', status };
