@@ -1,5 +1,10 @@
 import type { Priority, Status } from '@hp-ai/AiEngine';
-import { goalHeading, type RewriteEngine, renderRewriteSection } from '@hp-ai/aiUi';
+import {
+	goalHeading,
+	type RewriteEngine,
+	renderRewriteSection,
+	rewriteClusters,
+} from '@hp-ai/aiUi';
 import { wordDiff } from '@hp-ai/diff';
 import { type FindingType, findingLabel, goalKey, type RewriteGoal } from '@hp-ai/prompts';
 import { type AiSettings, withAiDefaults } from '@hp-ai/settings';
@@ -106,6 +111,37 @@ function findingGoal(f: WireFinding): RewriteGoal {
 	return { kind: 'finding', findingType: f.type, reason: f.reason };
 }
 
+/**
+ * Obsidian's `splitForDisplay` for a finding: one underline (and card) per edit its fix makes,
+ * so only the changed words are underlined; the whole quote when the fix rewrites too much.
+ * Each piece's hash carries its edit (`hp:<id>#<from>-<to>`, offsets into the quote).
+ */
+function findingLints(f: WireFinding, text: string): UnpackedLint[] {
+	const whole = findingToLint(f, text);
+	const clusters = rewriteClusters(f.quote, f.fix);
+	if (clusters == null) return [whole];
+	return clusters.map((c) => {
+		const lead = c.before.length - c.before.trimStart().length;
+		const trail = c.before.length - c.before.trimEnd().length;
+		const start = f.from + c.from + lead;
+		const end = Math.max(start + 1, f.from + c.to - trail);
+		return {
+			...whole,
+			span: { start, end },
+			problem_text: text.slice(start, end),
+			suggestions: [{ kind: SuggestionKind.Replace, replacement_text: c.after.trim() }],
+			context_hash: `${whole.context_hash}#${c.from}-${c.to}`,
+		};
+	});
+}
+
+/** The finding id and focused edit encoded in an AI lint's hash by `findingLints`. */
+function parseAiHash(hash: string): { id: string; focus: { from: number; to: number } | null } {
+	const [id, edit] = hash.slice(AI_HASH_PREFIX.length).split('#');
+	const m = edit?.match(/^(\d+)-(\d+)$/);
+	return { id, focus: m ? { from: Number(m[1]), to: Number(m[2]) } : null };
+}
+
 /** Same title and message as Obsidian's `findingToDiagnostic`. */
 function findingToLint(f: WireFinding, text: string): UnpackedLint {
 	findingsById.set(f.id, f);
@@ -152,7 +188,7 @@ export function withAiLints(
 			);
 			if (overlaps) continue;
 			const rule = `${AI_RULE_PREFIX}${findingLabel(f.type).replace(/\W/g, '')}`;
-			(merged[rule] ??= []).push(findingToLint(f, text));
+			(merged[rule] ??= []).push(...findingLints(f, text));
 		}
 		return merged;
 	};
@@ -161,7 +197,7 @@ export function withAiLints(
 /** Routes "Dismiss" on an AI finding to the AI ignore list; returns false for Harper lints. */
 export async function ignoreAiFinding(hash: string): Promise<boolean> {
 	if (!hash.startsWith(AI_HASH_PREFIX)) return false;
-	await send({ kind: 'aiIgnore', id: hash.slice(AI_HASH_PREFIX.length) });
+	await send({ kind: 'aiIgnore', id: parseAiHash(hash).id });
 	scanCache.clear();
 	return true;
 }
@@ -382,15 +418,18 @@ export function aiCardSection(
 	};
 
 	if (box.rule.startsWith(AI_RULE_PREFIX)) {
-		const f = findingsById.get(lint.context_hash.slice(AI_HASH_PREFIX.length));
+		const { id, focus } = parseAiHash(lint.context_hash);
+		const f = findingsById.get(id);
 		if (!f) return null;
 		// Obsidian's finding card: the flagged words are the target, the rest of the sentence frames them.
-		const at = sourceSpan(lint);
+		// A split piece sits inside the quote; its shift (`delta`) places the whole quote.
+		const { delta } = sourceSpan(lint);
+		const at = { start: f.from, end: f.to };
 		const around = sentenceAround(lint.source, at.start, at.end);
 		const line = lineAround(lint.source, at.start);
 		const target = {
-			from: at.start - at.delta,
-			to: at.end - at.delta,
+			from: f.from - delta,
+			to: f.to - delta,
 			text: f.quote,
 			context: lint.source.slice(line.from, line.to),
 			lead: lint.source.slice(Math.min(around.from, at.start), at.start),
@@ -399,6 +438,7 @@ export function aiCardSection(
 		const section = renderRewriteSection({
 			...common,
 			goal: findingGoal(f),
+			focus,
 			resolve: () => target,
 		});
 		return section && { ...section, replacesSuggestions: true };
