@@ -133,6 +133,29 @@ export function getRangeForTextSpan(target: Element, span: Span): Range | null {
 	return null;
 }
 
+/**
+ * The reverse of `getRangeForTextSpan`: the text offset inside `target` of the DOM point
+ * (`node`, `offset`), counted the same way (leaf text, one per `<br>` outside CodeMirror).
+ */
+export function getTextOffsetForPoint(target: Element, node: Node, offset: number): number | null {
+	if (!target.contains(node)) return null;
+	const point = document.createRange();
+	point.setStart(node, offset);
+	point.collapse(true);
+
+	let traversed = 0;
+	for (const child of leafNodes(target)) {
+		if (child === node && child.nodeType === Node.TEXT_NODE) return traversed + offset;
+		if (point.comparePoint(child, 0) >= 0) return traversed;
+		if (child.nodeName === 'BR') {
+			traversed += (child as Element).closest('.cm-line') ? 0 : 1;
+			continue;
+		}
+		traversed += child.textContent?.length ?? 0;
+	}
+	return traversed;
+}
+
 const sharedRange: Range | null = typeof document !== 'undefined' ? document.createRange() : null;
 
 /** Check if a node represents a heading (native heading tags or role="heading"). */

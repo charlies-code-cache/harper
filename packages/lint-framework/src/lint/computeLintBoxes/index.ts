@@ -6,7 +6,7 @@ import {
 	isBottomEdgeInBox,
 	shrinkBoxToFit,
 } from '../Box';
-import { getRangeForTextSpan } from '../domUtils';
+import { getRangeForTextSpan, getTextOffsetForPoint } from '../domUtils';
 import {
 	getCkEditorRoot,
 	getCMRoot,
@@ -171,9 +171,76 @@ function replaceFormElementValue(
 	span: { start: number; end: number },
 	replacementText: string,
 ) {
+	const before = selectionOffsets(el);
+	const length = el.value.length;
 	el.focus();
 	el.setSelectionRange(span.start, span.end);
-	document.execCommand('insertText', false, replacementText);
+	if (document.execCommand('insertText', false, replacementText)) {
+		restoreSelectionOnHistory(el, before, length, span, replacementText.length);
+	}
+}
+
+type Offsets = { start: number; end: number };
+
+/** The editor's selection as text offsets, or null when it has no selection inside it. */
+function selectionOffsets(el: HTMLElement): Offsets | null {
+	if (isFormEl(el)) {
+		const field = el as HTMLTextAreaElement | HTMLInputElement;
+		if (field.selectionStart == null || field.selectionEnd == null) return null;
+		return { start: field.selectionStart, end: field.selectionEnd };
+	}
+	const sel = el.ownerDocument.defaultView?.getSelection();
+	if (!sel || sel.rangeCount === 0) return null;
+	const r = sel.getRangeAt(0);
+	const start = getTextOffsetForPoint(el, r.startContainer, r.startOffset);
+	const end = getTextOffsetForPoint(el, r.endContainer, r.endOffset);
+	return start == null || end == null ? null : { start, end };
+}
+
+function textLength(el: HTMLElement): number {
+	return isFormEl(el) ? (el as HTMLTextAreaElement).value.length : (el.textContent ?? '').length;
+}
+
+/**
+ * harper+ Obsidian applies through CodeMirror, whose history puts the selection from before the
+ * apply back on undo and maps it through the change on redo. The browser's native undo of our
+ * insertText instead leaves the caret at the replaced word, so restore it the same way: on the
+ * next undo (text back to its old length) and on redos/undos alternating after it. Any other
+ * edit ends this.
+ */
+function restoreSelectionOnHistory(
+	el: HTMLElement,
+	before: Offsets | null,
+	lengthBefore: number,
+	span: Offsets,
+	insertedLength: number,
+) {
+	if (!before) return;
+	const delta = insertedLength - (span.end - span.start);
+	const mapPos = (p: number) => (p <= span.start ? p : p >= span.end ? p + delta : span.start);
+	const after = { start: mapPos(before.start), end: mapPos(before.end) };
+	let expect: 'historyUndo' | 'historyRedo' = 'historyUndo';
+
+	// Input events go to the editing host, which in a contenteditable can be an ancestor of `el`.
+	const doc = el.ownerDocument;
+	const stop = () => doc.removeEventListener('input', onInput, true);
+	const onInput = (e: Event) => {
+		if (!(e.target instanceof Node) || !e.target.contains(el)) return;
+		const type = (e as InputEvent).inputType;
+		if (type !== expect) {
+			stop();
+			return;
+		}
+		const undo = type === 'historyUndo';
+		const wantLength = undo ? lengthBefore : lengthBefore + delta;
+		if (textLength(el) !== wantLength) {
+			stop();
+			return;
+		}
+		selectSpan(el, undo ? before : after);
+		expect = undo ? 'historyRedo' : 'historyUndo';
+	};
+	doc.addEventListener('input', onInput, true);
 }
 
 function replaceLexicalValue(
@@ -376,13 +443,18 @@ function replaceGenericContentEditable(
 	replacementText: string,
 ) {
 	if (span && replacementText !== undefined) {
+		const before = selectionOffsets(el);
+		const length = textLength(el);
 		const setup = selectSpanInEditor(el, span);
 		if (setup) {
 			const { doc, sel, range } = setup;
 			// insertText goes through the browser's editing pipeline, so the
 			// replacement lands on the native undo stack (Cmd/Ctrl-Z works) and
 			// the page gets real beforeinput/input events.
-			if (doc.execCommand('insertText', false, replacementText)) return;
+			if (doc.execCommand('insertText', false, replacementText)) {
+				restoreSelectionOnHistory(el, before, length, span, replacementText.length);
+				return;
+			}
 			replaceTextInRange(doc, sel, range, replacementText);
 			el.dispatchEvent(new InputEvent('input', { bubbles: true, cancelable: false }));
 			return;
