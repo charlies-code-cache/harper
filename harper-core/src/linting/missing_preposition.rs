@@ -45,8 +45,22 @@ impl ExprLinter for MissingPreposition {
         &self.expr
     }
 
-    fn match_to_lint(&self, matched_tokens: &[Token], _source: &[char]) -> Option<Lint> {
+    fn match_to_lint(&self, matched_tokens: &[Token], source: &[char]) -> Option<Lint> {
         if matched_tokens.last()?.kind.is_upos(UPOS::ADP) {
+            return None;
+        }
+
+        // After a modal ("It can open Section VII") the next word is a verb, even when the tagger
+        // reads it as an adjective.
+        const MODALS: &[&str] = &[
+            "can", "could", "may", "might", "must", "shall", "should", "will", "would",
+        ];
+        if matched_tokens.iter().any(|t| {
+            t.kind.is_upos(UPOS::AUX) && {
+                let text: String = t.get_ch(source).iter().collect::<String>().to_lowercase();
+                MODALS.contains(&text.as_str())
+            }
+        }) {
             return None;
         }
 
@@ -83,6 +97,14 @@ mod tests {
             "The students are interested learning.",
             MissingPreposition::default(),
             1,
+        );
+    }
+
+    #[test]
+    fn allows_modal_before_verb() {
+        assert_no_lints(
+            "It can open Section VII, or replace the baseline test.",
+            MissingPreposition::default(),
         );
     }
 

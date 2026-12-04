@@ -61,8 +61,21 @@ export interface UpdateResult {
 /** Harper Plus AI settings, mirroring `AiConfig` in `src-tauri/src/ai/mod.rs`. */
 export type AiConfig = {
 	enabled: boolean;
+	provider: 'ollama' | 'openrouter';
 	ollama_url: string;
 	model: string;
+	openrouter_api_key: string;
+	openrouter_model: string;
+	openrouter_zdr: boolean;
+	openrouter_deny_data_collection: boolean;
+	openrouter_sort: '' | 'price' | 'throughput' | 'latency';
+	openrouter_order: string;
+	openrouter_only: string;
+	openrouter_ignore: string;
+	openrouter_allow_fallbacks: boolean;
+	openrouter_require_parameters: boolean;
+	openrouter_reasoning: 'default' | 'none' | 'minimal' | 'low';
+	openrouter_extra_json: string;
 	timing: 'hover' | 'prefetch';
 	rewrites: boolean;
 	rewrite_scope: 'sentence' | 'all';
@@ -75,9 +88,60 @@ export type AiConfig = {
 	scan_idle_ms: number;
 	style_note: string;
 	ignored: string[];
+	pause_on_battery: boolean;
+};
+
+/** Harper Plus: settings sync with the Obsidian plugin (`src-tauri/src/obsidian_sync.rs`). */
+export type ObsidianSyncState = {
+	enabled: boolean;
+	data_path: string | null;
+	status: {
+		last_sync_ms: number | null;
+		last_action: 'merged' | 'from_obsidian' | 'to_obsidian' | 'in_sync' | null;
+		error: string | null;
+	};
+};
+
+/** Harper Plus: settings sync with the browser extension (`src-tauri/src/browser_sync.rs`). */
+export type BrowserSyncState = {
+	enabled: boolean;
+	port: number;
+	status: {
+		last_sync_ms: number | null;
+		last_action: 'merged' | 'from_browser' | 'to_browser' | 'in_sync' | null;
+		client: string | null;
+		error: string | null;
+	};
+};
+
+export type ObsidianVault = {
+	name: string;
+	vault_path: string;
+	data_path: string;
+	has_plugin_data: boolean;
 };
 
 export class Client {
+	static async getObsidianSync(): Promise<ObsidianSyncState> {
+		return await invoke('get_obsidian_sync');
+	}
+
+	static async setObsidianSync(enabled: boolean, dataPath: string | null): Promise<void> {
+		await invoke('set_obsidian_sync', { enabled, dataPath });
+	}
+
+	static async getBrowserSync(): Promise<BrowserSyncState> {
+		return await invoke('get_browser_sync');
+	}
+
+	static async setBrowserSync(enabled: boolean): Promise<void> {
+		await invoke('set_browser_sync', { enabled });
+	}
+
+	static async detectObsidianVaults(): Promise<ObsidianVault[]> {
+		return await invoke('detect_obsidian_vaults');
+	}
+
 	static async getAiConfig(): Promise<AiConfig> {
 		return await invoke('get_ai_config');
 	}
@@ -90,8 +154,13 @@ export class Client {
 		return await invoke('list_ollama_models', { url });
 	}
 
-	/** Returns the first sample rewrite and how many seconds it took. */
-	static async testAi(ai: AiConfig): Promise<[string, number]> {
+	/** OpenRouter models with structured output, limited to ZDR endpoints when `zdr`. */
+	static async listOpenRouterModels(zdr: boolean): Promise<{ id: string; label: string }[]> {
+		return await invoke('list_openrouter_models', { zdr });
+	}
+
+	/** Returns the first sample rewrite, how many seconds it took, and the OpenRouter cost. */
+	static async testAi(ai: AiConfig): Promise<[string, number, number | null]> {
 		return await invoke('test_ai', { ai });
 	}
 

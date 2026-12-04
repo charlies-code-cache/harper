@@ -109,6 +109,16 @@ pub fn try_make_title_case(
         // which would lowercase "AM" to "am".
         let is_time_suffix = is_time_am_pm(word_idx, toks, source);
 
+        // The "s" of a possessive split off by Markdown ("*Blade Runner*'s") stays lowercase.
+        let word_chars = word.get_ch(source);
+        let is_possessive_s = matches!(word_chars, ['s'] | ['S'])
+            && word.span.start > 0
+            && matches!(source[word.span.start - 1], '\'' | '’');
+        if is_possessive_s {
+            previous_word_index = word_idx;
+            continue;
+        }
+
         if is_time_suffix {
             // Leave the word untouched — "am"/"pm"/"AM"/"PM" are all valid after a number.
             seen_alphabetic_word |= is_alphabetic_word;

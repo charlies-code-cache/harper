@@ -8,7 +8,7 @@ type ActivationKey = 'off' | 'shift' | 'control';
 
 import hintsData from '../assets/hints.json';
 import RenderBox from './RenderBox';
-import SuggestionBox from './SuggestionBox';
+import SuggestionBox, { type AiRewritesProvider } from './SuggestionBox';
 
 const HOVER_ACTIVATION_DELAY_MS = 200;
 
@@ -57,6 +57,7 @@ export default class PopupHandler {
 		addToUserDictionary?: (words: string[]) => Promise<void>;
 		reportError?: (lint: UnpackedLint, ruleId: string) => Promise<void>;
 		setRuleEnabled?: (ruleId: string, enabled: boolean) => Promise<void> | void;
+		aiRewrites?: AiRewritesProvider;
 	};
 
 	constructor(actions: {
@@ -65,6 +66,7 @@ export default class PopupHandler {
 		addToUserDictionary?: (words: string[]) => Promise<void>;
 		reportError?: (lint: UnpackedLint, ruleId: string) => Promise<void>;
 		setRuleEnabled?: (ruleId: string, enabled: boolean) => Promise<void> | void;
+		aiRewrites?: AiRewritesProvider;
 	}) {
 		this.actions = actions;
 		this.currentLintBoxes = [];
@@ -259,6 +261,7 @@ export default class PopupHandler {
 				actions: this.actions,
 				hint: this.currentHint ?? null,
 				close: this.close,
+				rerender: () => this.render(),
 			});
 		}
 

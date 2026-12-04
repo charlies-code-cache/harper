@@ -23,6 +23,7 @@ impl RewriteGoal {
 
     fn instruction(&self) -> String {
         match self {
+            Self::Fix { problem } if is_long_sentence_problem(problem) => "The TEXT is one sentence that is too long. Split it into two or three shorter sentences at its natural breaks. Keep the author's own words: only change punctuation and add or adjust the few words each new sentence needs to stand on its own (such as \"It\" or \"This\"). Do not delete, summarize, or reword anything else, and keep every name, title, number, and quotation mark exactly as written.".to_string(),
             Self::Fix { problem } => format!(
                 "A grammar checker flagged this problem: \"{problem}\". Edit the TEXT so the problem is gone, changing as few words as possible. If the problem is length, split or tighten it."
             ),
@@ -38,7 +39,22 @@ impl RewriteGoal {
     }
 }
 
+/// Bumped whenever a prompt changes, so cached results from the old prompt are not reused.
+pub const PROMPT_VERSION: u32 = 2;
+
+/// True for Harper's "This sentence is N words long." readability flag.
+pub fn is_long_sentence_problem(problem: &str) -> bool {
+    let p = problem.to_lowercase();
+    p.find("sentence is ").is_some_and(|i| {
+        let rest = &p[i + "sentence is ".len()..];
+        let digits = rest.chars().take_while(char::is_ascii_digit).count();
+        digits > 0 && rest[digits..].starts_with(" words long")
+    })
+}
+
 pub struct PromptSpec {
+    /// Caps the configured sampling temperature (scans want steadier output).
+    pub max_temperature: Option<f32>,
     pub messages: Value,
     pub format: Value,
     pub num_predict: u32,
@@ -70,6 +86,7 @@ pub fn rewrite(
     };
     let plural = if count == 1 { "" } else { "s" };
     PromptSpec {
+        max_temperature: None,
         messages: json!([
             system(style_note),
             {
@@ -92,44 +109,55 @@ pub fn rewrite(
 }
 
 pub fn scan(paragraph: &str, types: &[FindingType], style_note: &str) -> PromptSpec {
+    // Errors first, so when two flags cover the same words the correction wins.
+    let mut types = types.to_vec();
+    types.sort_by_key(|t| t.order());
     let descriptions: Vec<&str> = types.iter().map(|t| t.description()).collect();
     let keys: Vec<&str> = types.iter().map(|t| t.key()).collect();
+    let content = [
+        format!("Review the PARAGRAPH for these problem types only: {}.", descriptions.join("; ")),
+        "The paragraph may come from an outline or notes. Never flag: outline labels (\"Topic sentence.\", \"Pivot.\", \"Circle back.\"), notes or instructions the author wrote to themself, citations and page numbers such as \"(p. 37)\" or \"Senior (1996)\", titles of works, link text, URLs, or short quotations from a film or source. Names of people, characters, and products are never errors.".to_string(),
+        "Never delete or swap words that carry the author's argument or analysis (such as \"patriarchal\" or \"purgatory\"), never remove citations, and never change verb tense unless it is clearly inconsistent within the same sentence.".to_string(),
+        "Flag at most 4 problems that a skilled editor would definitely change. Skip personal style, synonym swaps of equal strength, and spelling or punctuation a basic checker already catches. If the writing is fine, return an empty list.".to_string(),
+        "List grammar problems first. For each problem: \"quote\" is the exact text copied from the paragraph character for character. Keep it short: for grammar and word_choice, only the words that change plus at most one word on each side; for the other types, the shortest clause that needs editing. \"fix\" is the corrected replacement for the quote, changing as few words as possible and keeping the meaning. \"type\" is the problem type. \"reason\" says specifically what is wrong, in under 12 words.".to_string(),
+        String::new(),
+        "PARAGRAPH:".to_string(),
+        paragraph.to_string(),
+    ]
+    .join("\n");
     PromptSpec {
+        max_temperature: Some(0.2),
         messages: json!([
             system(style_note),
-            {
-                "role": "user",
-                "content": format!(
-                    "Review the PARAGRAPH for these problem types only: {}.\nFlag at most 3 clear problems that a skilled editor would change. Ignore spelling, grammar, punctuation, citations, and personal style. If the writing is fine, return an empty list.\nFor each problem, copy the exact text span from the paragraph into \"quote\", character for character. For word_choice, quote only the weak word or short phrase; for the other types, quote the clause or sentence. Set \"type\", and give a \"reason\" under 12 words.\n\nPARAGRAPH:\n{paragraph}",
-                    descriptions.join("; ")
-                ),
-            }
+            { "role": "user", "content": content }
         ]),
         format: json!({
             "type": "object",
             "properties": {
                 "issues": {
                     "type": "array",
-                    "maxItems": 3,
+                    "maxItems": 4,
                     "items": {
                         "type": "object",
                         "properties": {
                             "quote": { "type": "string" },
+                            "fix": { "type": "string" },
                             "type": { "type": "string", "enum": keys },
                             "reason": { "type": "string" }
                         },
-                        "required": ["quote", "type", "reason"]
+                        "required": ["quote", "fix", "type", "reason"]
                     }
                 }
             },
             "required": ["issues"]
         }),
-        num_predict: 400,
+        num_predict: 600,
     }
 }
 
 pub fn tone(text: &str, style_note: &str) -> PromptSpec {
     PromptSpec {
+        max_temperature: None,
         messages: json!([
             system(style_note),
             {

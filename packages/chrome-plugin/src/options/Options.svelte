@@ -12,6 +12,9 @@ import ProtocolClient from '../ProtocolClient';
 import type { Hotkey, Modifier, WeirpackMeta } from '../protocol';
 import { ActivationKey } from '../protocol';
 import StructuredRuleSettings from './StructuredRuleSettings.svelte';
+import AiSettings from './AiSettings.svelte';
+import DesktopSync from './DesktopSync.svelte';
+import SiteAccessBanner from '../SiteAccessBanner.svelte';
 
 let loaded = $state(false);
 let clearingIgnoredSuggestions = $state(false);
@@ -152,6 +155,27 @@ Promise.all([
 		loaded = true;
 	},
 );
+
+// Harper Plus: Harper Desktop sync can change these while the page is open. Pick the new values
+// up, or the effects above would write the stale ones back.
+chrome.storage.onChanged.addListener((changes, area) => {
+	if (area !== 'local' || !loaded) return;
+	if (!('dialect' in changes || 'lintConfig' in changes || 'userDictionary' in changes)) return;
+	Promise.all([
+		ProtocolClient.getLintConfig(),
+		ProtocolClient.getDialect(),
+		ProtocolClient.getUserDictionary(),
+	]).then(([nextLintConfig, nextDialect, nextUserDict]) => {
+		if (JSON.stringify(nextLintConfig) !== JSON.stringify($state.snapshot(lintConfig))) {
+			lintConfig = nextLintConfig;
+		}
+		if (nextDialect !== dialect) dialect = nextDialect;
+		const nextDict = dictToString(nextUserDict.toSorted());
+		if (stringToDict(nextDict).join('\n') !== stringToDict(userDict).toSorted().join('\n')) {
+			userDict = nextDict;
+		}
+	});
+});
 
 /** Converts the content of a text area to viable dictionary values. */
 export function stringToDict(s: string): string[] {
@@ -428,12 +452,14 @@ async function removeWeirpack(id: string) {
 
   <div class="mx-auto flex min-h-0 w-full max-w-1600 flex-1 flex-col gap-6">
     <!-- Header -->
+    <SiteAccessBanner />
+
     <Card class="flex shrink-0 items-center gap-3.5 p-3">
       <div class="flex h-10 w-10 items-center justify-center rounded-xl bg-gray-100 dark:bg-slate-800">
         <img src={logo} alt="Harper logo" class="h-6 w-auto" />
       </div>
       <div class="flex flex-col">
-        <h1 class="text-base font-semibold tracking-tight">Harper</h1>
+        <h1 class="text-base font-semibold tracking-tight">Harper Plus</h1>
         <p class="text-xs text-gray-500 dark:text-[#d1d5db]!">Extension Settings</p>
       </div>
     </Card>
@@ -491,6 +517,10 @@ async function removeWeirpack(id: string) {
 
         <!-- ══ RIGHT COLUMN: General + Weirpacks ══ -->
         <div id="settings" tabindex="-1" aria-label="Extension settings" role="region" class="min-h-0 min-w-0 space-y-6 outline-none! lg:overflow-y-auto lg:pr-1 [scrollbar-width:thin]">
+
+          <DesktopSync />
+
+          <AiSettings />
 
           <!-- ── GENERAL ───────────────────────────── -->
           <Card class="space-y-6 p-6">

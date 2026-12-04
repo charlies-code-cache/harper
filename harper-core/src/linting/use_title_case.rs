@@ -138,4 +138,13 @@ mod tests {
     fn capitalizes_standalone_x_when_last_word() {
         assert_no_lints("# Project X", UseTitleCase::new(FstDictionary::curated()));
     }
+
+    #[test]
+    fn keeps_possessive_s_after_markdown_emphasis() {
+        assert_markdown_suggestion_result(
+            "## IV. *Blade Runner*'s social world",
+            UseTitleCase::new(FstDictionary::curated()),
+            "## IV. *Blade Runner*'s Social World",
+        );
+    }
 }

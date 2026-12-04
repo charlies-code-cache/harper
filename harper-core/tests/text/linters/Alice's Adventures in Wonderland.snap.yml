@@ -133,15 +133,6 @@ Suggest:
 
 
 
-Lint:    Spelling (63 priority)
-Message: |
-      74 | again. “Dinah’ll miss me very much to-night, I should think!” (Dinah was the
-         |         ^~~~~~~~ Did you mean `Dinah's`?
-Suggest:
-  - Replace with: “Dinah's”
-
-
-
 Lint:    Capitalization (31 priority)
 Message: |
       84 | ever eat a bat?” when suddenly, thump! thump! down she came upon a heap of
@@ -688,18 +679,6 @@ Message: |
 
 Lint:    Spelling (63 priority)
 Message: |
-     362 | and animals that had fallen into it: there were a Duck and a Dodo, a Lory and an
-         |                                                                      ^~~~ Did you mean to spell `Lory` this way?
-     363 | Eaglet, and several other curious creatures. Alice led the way, and the whole
-Suggest:
-  - Replace with: “Lord”
-  - Replace with: “Lore”
-  - Replace with: “Lorry”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
      368 | They were indeed a queer-looking party that assembled on the bank—the birds with
      369 | draggled feathers, the animals with their fur clinging close to them, and all
          | ^~~~~~~~ Did you mean to spell `draggled` this way?
@@ -736,65 +715,12 @@ Message: |
 
 Lint:    Spelling (63 priority)
 Message: |
-     375 | Indeed, she had quite a long argument with the Lory, who at last turned sulky,
-         |                                                ^~~~ Did you mean to spell `Lory` this way?
-     376 | and would only say, “I am older than you, and must know better;” and this Alice
-Suggest:
-  - Replace with: “Lord”
-  - Replace with: “Lore”
-  - Replace with: “Lorry”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-     377 | would not allow without knowing how old it was, and, as the Lory positively
-         |                                                             ^~~~ Did you mean to spell `Lory` this way?
-     378 | refused to tell its age, there was no more to be said.
-Suggest:
-  - Replace with: “Lord”
-  - Replace with: “Lore”
-  - Replace with: “Lorry”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
      390 | Edwin and Morcar, the earls of Mercia and Northumbria—’”
          |           ^~~~~~ Did you mean to spell `Morcar` this way?
 Suggest:
   - Replace with: “Mortar”
   - Replace with: “Mercer”
   - Replace with: “Molar”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-     390 | Edwin and Morcar, the earls of Mercia and Northumbria—’”
-         |                                           ^~~~~~~~~~~ Did you mean to spell `Northumbria` this way?
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-     392 | “Ugh!” said the Lory, with a shiver.
-         |                 ^~~~ Did you mean to spell `Lory` this way?
-Suggest:
-  - Replace with: “Lord”
-  - Replace with: “Lore”
-  - Replace with: “Lorry”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-     397 | “Not I!” said the Lory hastily.
-         |                   ^~~~ Did you mean to spell `Lory` this way?
-Suggest:
-  - Replace with: “Lord”
-  - Replace with: “Lore”
-  - Replace with: “Lorry”
 
 
 
@@ -807,38 +733,6 @@ Suggest:
   - Replace with: “Mortar”
   - Replace with: “Mercer”
   - Replace with: “Molar”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-     399 | “I thought you did,” said the Mouse. “—I proceed. ‘Edwin and Morcar, the earls
-     400 | of Mercia and Northumbria, declared for him: and even Stigand, the patriotic
-         |               ^~~~~~~~~~~ Did you mean to spell `Northumbria` this way?
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-     400 | of Mercia and Northumbria, declared for him: and even Stigand, the patriotic
-         |                                                       ^~~~~~~ Did you mean to spell `Stigand` this way?
-     401 | archbishop of Canterbury, found it advisable—’”
-Suggest:
-  - Replace with: “Stand”
-  - Replace with: “Stipend”
-  - Replace with: “Strand”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-     411 | The Mouse did not notice this question, but hurriedly went on, “‘—found it
-     412 | advisable to go with Edgar Atheling to meet William and offer him the crown.
-         |                            ^~~~~~~~ Did you mean to spell `Atheling` this way?
-Suggest:
-  - Replace with: “Adhering”
-  - Replace with: “Fathering”
-  - Replace with: “Gathering”
 
 
 
@@ -883,29 +777,6 @@ Message: |
 
 
 
-Lint:    Spelling (63 priority)
-Message: |
-     527 | “What a pity it wouldn’t stay!” sighed the Lory, as soon as it was quite out of
-         |                                            ^~~~ Did you mean to spell `Lory` this way?
-     528 | sight; and an old Crab took the opportunity of saying to her daughter “Ah, my
-Suggest:
-  - Replace with: “Lord”
-  - Replace with: “Lore”
-  - Replace with: “Lorry”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-     536 | “And who is Dinah, if I might venture to ask the question?” said the Lory.
-         |                                                                      ^~~~ Did you mean to spell `Lory` this way?
-Suggest:
-  - Replace with: “Lord”
-  - Replace with: “Lore”
-  - Replace with: “Lorry”
-
-
-
 Lint:    Readability (127 priority)
 Message: |
      564 | wonder?” Alice guessed in a moment that it was looking for the fan and the pair
@@ -940,26 +811,6 @@ Message: |
 Suggest:
   - Replace with: “naturally”
   - Replace with: “maturely”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-     579 | little house, on the door of which was a bright brass plate with the name “W.
-         |                                                                            ^~ Did you mean to spell `W.` this way?
-Suggest:
-  - Replace with: “We”
-  - Replace with: “WA”
-  - Replace with: “WI”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-     585 | I suppose Dinah’ll be sending me on messages next!” And she began fancying the
-         |           ^~~~~~~~ Did you mean `Dinah's`?
-Suggest:
-  - Replace with: “Dinah's”
 
 
 
@@ -1727,22 +1578,11 @@ Message: |
 Lint:    Spelling (63 priority)
 Message: |
     1555 | great hurry; “and their names were Elsie, Lacie, and Tillie; and they lived at
-         |                                           ^~~~~ Did you mean to spell `Lacie` this way?
-Suggest:
-  - Replace with: “Lace”
-  - Replace with: “Lacier”
-  - Replace with: “Lac's”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-    1555 | great hurry; “and their names were Elsie, Lacie, and Tillie; and they lived at
          |                                                      ^~~~~~ Did you mean to spell `Tillie` this way?
 Suggest:
+  - Replace with: “Tiflis”
   - Replace with: “Till's”
   - Replace with: “Tile”
-  - Replace with: “Till”
 
 
 
@@ -2106,8 +1946,8 @@ Message: |
     1985 | “’Tis so,” said the Duchess: “and the moral of that is—‘Oh, ’tis love, ’tis
          |   ^~~ Did you mean to spell `Tis` this way?
 Suggest:
-  - Replace with: “This”
   - Replace with: “T's”
+  - Replace with: “This”
   - Replace with: “Ti's”
 
 
@@ -2187,91 +2027,6 @@ Message: |
 
 
 
-Lint:    Spelling (63 priority)
-Message: |
-    2091 | They very soon came upon a Gryphon, lying fast asleep in the sun. (If you don’t
-         |                            ^~~~~~~ Did you mean `Krypton`?
-Suggest:
-  - Replace with: “Krypton”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-    2091 | They very soon came upon a Gryphon, lying fast asleep in the sun. (If you don’t
-    2092 | know what a Gryphon is, look at the picture.) “Up, lazy thing!” said the Queen,
-         |             ^~~~~~~ Did you mean `Krypton`?
-Suggest:
-  - Replace with: “Krypton”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-    2094 | must go back and see after some executions I have ordered;” and she walked off,
-    2095 | leaving Alice alone with the Gryphon. Alice did not quite like the look of the
-         |                              ^~~~~~~ Did you mean `Krypton`?
-Suggest:
-  - Replace with: “Krypton”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-    2099 | The Gryphon sat up and rubbed its eyes: then it watched the Queen till she was
-         |     ^~~~~~~ Did you mean `Krypton`?
-Suggest:
-  - Replace with: “Krypton”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-    2100 | out of sight: then it chuckled. “What fun!” said the Gryphon, half to itself,
-         |                                                      ^~~~~~~ Did you mean `Krypton`?
-    2101 | half to Alice.
-Suggest:
-  - Replace with: “Krypton”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-    2105 | “Why, she,” said the Gryphon. “It’s all her fancy, that: they never executes
-         |                      ^~~~~~~ Did you mean `Krypton`?
-Suggest:
-  - Replace with: “Krypton”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-    2114 | his sorrow?” she asked the Gryphon, and the Gryphon answered, very nearly in the
-         |                            ^~~~~~~ Did you mean `Krypton`?
-Suggest:
-  - Replace with: “Krypton”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-    2114 | his sorrow?” she asked the Gryphon, and the Gryphon answered, very nearly in the
-         |                                             ^~~~~~~ Did you mean `Krypton`?
-    2115 | same words as before, “It’s all his fancy, that: he hasn’t got no sorrow, you
-Suggest:
-  - Replace with: “Krypton”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-    2121 | “This here young lady,” said the Gryphon, “she wants for to know your history,
-         |                                  ^~~~~~~ Did you mean `Krypton`?
-Suggest:
-  - Replace with: “Krypton”
-
-
-
 Lint:    Agreement (127 priority)
 Message: |
     2121 | “This here young lady,” said the Gryphon, “she wants for to know your history,
@@ -2279,57 +2034,6 @@ Message: |
          |     ^~ The form of the verb must agree in grammatical number with the pronoun.
 Suggest:
   - Replace with: “does”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-    2133 | These words were followed by a very long silence, broken only by an occasional
-    2134 | exclamation of “Hjckrrh!” from the Gryphon, and the constant heavy sobbing of
-         |                 ^~~~~~~ Did you mean to spell `Hjckrrh` this way?
-Suggest:
-  - Replace with: “Hickory”
-  - Replace with: “Hacker”
-  - Replace with: “Hackers”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-    2134 | exclamation of “Hjckrrh!” from the Gryphon, and the constant heavy sobbing of
-         |                                    ^~~~~~~ Did you mean `Krypton`?
-    2135 | the Mock Turtle. Alice was very nearly getting up and saying, “Thank you, sir,
-Suggest:
-  - Replace with: “Krypton”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-    2148 | “You ought to be ashamed of yourself for asking such a simple question,” added
-    2149 | the Gryphon; and then they both sat silent and looked at poor Alice, who felt
-         |     ^~~~~~~ Did you mean `Krypton`?
-Suggest:
-  - Replace with: “Krypton”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-    2150 | ready to sink into the earth. At last the Gryphon said to the Mock Turtle,
-         |                                           ^~~~~~~ Did you mean `Krypton`?
-    2151 | “Drive on, old fellow! Don’t be all day about it!” and he went on in these
-Suggest:
-  - Replace with: “Krypton”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-    2160 | “Hold your tongue!” added the Gryphon, before Alice could speak again. The Mock
-         |                               ^~~~~~~ Did you mean `Krypton`?
-Suggest:
-  - Replace with: “Krypton”
 
 
 
@@ -2345,30 +2049,12 @@ Suggest:
 Lint:    Spelling (63 priority)
 Message: |
     2194 | The Gryphon lifted up both its paws in surprise. “What! Never heard of
-         |     ^~~~~~~ Did you mean `Krypton`?
-Suggest:
-  - Replace with: “Krypton”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-    2194 | The Gryphon lifted up both its paws in surprise. “What! Never heard of
     2195 | uglifying!” it exclaimed. “You know what to beautify is, I suppose?”
          | ^~~~~~~~~ Did you mean to spell `uglifying` this way?
 Suggest:
   - Replace with: “unifying”
   - Replace with: “uplifting”
   - Replace with: “nullifying”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-    2199 | “Well, then,” the Gryphon went on, “if you don’t know what to uglify is, you are
-         |                   ^~~~~~~ Did you mean `Krypton`?
-Suggest:
-  - Replace with: “Krypton”
 
 
 
@@ -2407,17 +2093,6 @@ Suggest:
 
 
 
-Lint:    Spelling (63 priority)
-Message: |
-    2206 | his flappers, “—Mystery, ancient and modern, with Seaography: then Drawling—the
-         |                                                   ^~~~~~~~~~ Did you mean to spell `Seaography` this way?
-Suggest:
-  - Replace with: “Scenography”
-  - Replace with: “Stenography”
-  - Replace with: “Demography”
-
-
-
 Lint:    WordChoice (127 priority)
 Message: |
     2212 | “Well, I can’t show it you myself,” the Mock Turtle said: “I’m too stiff. And
@@ -2426,61 +2101,6 @@ Suggest:
   - Replace with: “your”
   - Replace with: “you're a”
   - Replace with: “you're an”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-    2212 | “Well, I can’t show it you myself,” the Mock Turtle said: “I’m too stiff. And
-    2213 | the Gryphon never learnt it.”
-         |     ^~~~~~~ Did you mean `Krypton`?
-Suggest:
-  - Replace with: “Krypton”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-    2215 | “Hadn’t time,” said the Gryphon: “I went to the Classics master, though. He was
-         |                         ^~~~~~~ Did you mean `Krypton`?
-Suggest:
-  - Replace with: “Krypton”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-    2221 | “So he did, so he did,” said the Gryphon, sighing in his turn; and both
-         |                                  ^~~~~~~ Did you mean `Krypton`?
-Suggest:
-  - Replace with: “Krypton”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-    2231 | “That’s the reason they’re called lessons,” the Gryphon remarked: “because they
-         |                                                 ^~~~~~~ Did you mean `Krypton`?
-Suggest:
-  - Replace with: “Krypton”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-    2241 | “That’s enough about lessons,” the Gryphon interrupted in a very decided tone:
-         |                                    ^~~~~~~ Did you mean `Krypton`?
-Suggest:
-  - Replace with: “Krypton”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-    2248 | voice. “Same as if he had a bone in his throat,” said the Gryphon: and it set to
-         |                                                           ^~~~~~~ Did you mean `Krypton`?
-Suggest:
-  - Replace with: “Krypton”
 
 
 
@@ -2497,69 +2117,6 @@ Message: |
 
 
 
-Lint:    Spelling (63 priority)
-Message: |
-    2259 | “Why,” said the Gryphon, “you first form into a line along the sea-shore—”
-         |                 ^~~~~~~ Did you mean `Krypton`?
-Suggest:
-  - Replace with: “Krypton”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-    2264 | “That generally takes some time,” interrupted the Gryphon.
-         |                                                   ^~~~~~~ Did you mean `Krypton`?
-Suggest:
-  - Replace with: “Krypton”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-    2268 | “Each with a lobster as a partner!” cried the Gryphon.
-         |                                               ^~~~~~~ Did you mean `Krypton`?
-Suggest:
-  - Replace with: “Krypton”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-    2272 | “—change lobsters, and retire in same order,” continued the Gryphon.
-         |                                                             ^~~~~~~ Did you mean `Krypton`?
-Suggest:
-  - Replace with: “Krypton”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-    2276 | “The lobsters!” shouted the Gryphon, with a bound into the air.
-         |                             ^~~~~~~ Did you mean `Krypton`?
-Suggest:
-  - Replace with: “Krypton”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-    2280 | “Swim after them!” screamed the Gryphon.
-         |                                 ^~~~~~~ Did you mean `Krypton`?
-Suggest:
-  - Replace with: “Krypton”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-    2284 | “Change lobsters again!” yelled the Gryphon at the top of its voice.
-         |                                     ^~~~~~~ Did you mean `Krypton`?
-Suggest:
-  - Replace with: “Krypton”
-
-
-
 Lint:    Readability (127 priority)
 Message: |
     2286 | “Back to land again, and that’s all the first figure,” said the Mock Turtle,
@@ -2570,24 +2127,6 @@ Message: |
          | ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     2289 | at Alice.
          | ~~~~~~~~~ This sentence is 44 words long.
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-    2297 | “Come, let’s try the first figure!” said the Mock Turtle to the Gryphon. “We can
-         |                                                                 ^~~~~~~ Did you mean `Krypton`?
-Suggest:
-  - Replace with: “Krypton”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-    2300 | “Oh, you sing,” said the Gryphon. “I’ve forgotten the words.”
-         |                          ^~~~~~~ Did you mean `Krypton`?
-Suggest:
-  - Replace with: “Krypton”
 
 
 
@@ -2620,101 +2159,6 @@ Suggest:
 
 
 
-Lint:    Spelling (63 priority)
-Message: |
-    2335 | “I don’t know where Dinn may be,” said the Mock Turtle, “but if you’ve seen them
-         |                     ^~~~ Did you mean to spell `Dinn` this way?
-Suggest:
-  - Replace with: “Din”
-  - Replace with: “Dine”
-  - Replace with: “Diann”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-    2343 | here the Mock Turtle yawned and shut his eyes.—“Tell her about the reason and
-    2344 | all that,” he said to the Gryphon.
-         |                           ^~~~~~~ Did you mean `Krypton`?
-Suggest:
-  - Replace with: “Krypton”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-    2346 | “The reason is,” said the Gryphon, “that they would go with the lobsters to the
-         |                           ^~~~~~~ Did you mean `Krypton`?
-Suggest:
-  - Replace with: “Krypton”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-    2354 | “I can tell you more than that, if you like,” said the Gryphon. “Do you know why
-         |                                                        ^~~~~~~ Did you mean `Krypton`?
-Suggest:
-  - Replace with: “Krypton”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-    2359 | “It does the boots and shoes,” the Gryphon replied very solemnly.
-         |                                    ^~~~~~~ Did you mean `Krypton`?
-Suggest:
-  - Replace with: “Krypton”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-    2364 | “Why, what are your shoes done with?” said the Gryphon. “I mean, what makes them
-         |                                                ^~~~~~~ Did you mean `Krypton`?
-Suggest:
-  - Replace with: “Krypton”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-    2370 | “Boots and shoes under the sea,” the Gryphon went on in a deep voice, “are done
-         |                                      ^~~~~~~ Did you mean `Krypton`?
-    2371 | with a whiting. Now you know.”
-Suggest:
-  - Replace with: “Krypton”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-    2375 | “Soles and eels, of course,” the Gryphon replied rather impatiently: “any shrimp
-         |                                  ^~~~~~~ Did you mean `Krypton`?
-Suggest:
-  - Replace with: “Krypton”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-    2392 | “I mean what I say,” the Mock Turtle replied in an offended tone. And the
-    2393 | Gryphon added “Come, let’s hear some of your adventures.”
-         | ^~~~~~~ Did you mean `Krypton`?
-Suggest:
-  - Replace with: “Krypton”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-    2401 | “No, no! The adventures first,” said the Gryphon in an impatient tone:
-         |                                          ^~~~~~~ Did you mean `Krypton`?
-Suggest:
-  - Replace with: “Krypton”
-
-
-
 Lint:    Readability (127 priority)
 Message: |
     2407 | wide, but she gained courage as she went on. Her listeners were perfectly quiet
@@ -2730,40 +2174,12 @@ Message: |
 
 Lint:    Spelling (63 priority)
 Message: |
-    2412 | “It’s all about as curious as it can be,” said the Gryphon.
-         |                                                    ^~~~~~~ Did you mean `Krypton`?
-Suggest:
-  - Replace with: “Krypton”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-    2415 | to hear her try and repeat something now. Tell her to begin.” He looked at the
-    2416 | Gryphon as if he thought it had some kind of authority over Alice.
-         | ^~~~~~~ Did you mean `Krypton`?
-Suggest:
-  - Replace with: “Krypton”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
     2418 | “Stand up and repeat ‘’Tis the voice of the sluggard,’” said the Gryphon.
          |                        ^~~ Did you mean to spell `Tis` this way?
 Suggest:
-  - Replace with: “This”
   - Replace with: “T's”
+  - Replace with: “This”
   - Replace with: “Ti's”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-    2418 | “Stand up and repeat ‘’Tis the voice of the sluggard,’” said the Gryphon.
-         |                                                                  ^~~~~~~ Did you mean `Krypton`?
-Suggest:
-  - Replace with: “Krypton”
 
 
 
@@ -2779,8 +2195,8 @@ Message: |
     2425 | > “’Tis the voice of the Lobster; I heard him declare, “You have baked me too
          |     ^~~ Did you mean to spell `Tis` this way?
 Suggest:
-  - Replace with: “This”
   - Replace with: “T's”
+  - Replace with: “This”
   - Replace with: “Ti's”
 
 
@@ -2805,78 +2221,12 @@ Message: |
 
 
 
-Lint:    Spelling (63 priority)
-Message: |
-    2433 | “That’s different from what I used to say when I was a child,” said the Gryphon.
-         |                                                                         ^~~~~~~ Did you mean `Krypton`?
-Suggest:
-  - Replace with: “Krypton”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-    2443 | “She can’t explain it,” said the Gryphon hastily. “Go on with the next verse.”
-         |                                  ^~~~~~~ Did you mean `Krypton`?
-Suggest:
-  - Replace with: “Krypton”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-    2451 | “Go on with the next verse,” the Gryphon repeated impatiently: “it begins ‘I
-         |                                  ^~~~~~~ Did you mean `Krypton`?
-Suggest:
-  - Replace with: “Krypton”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-    2470 | “Yes, I think you’d better leave off,” said the Gryphon: and Alice was only too
-         |                                                 ^~~~~~~ Did you mean `Krypton`?
-Suggest:
-  - Replace with: “Krypton”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-    2473 | “Shall we try another figure of the Lobster Quadrille?” the Gryphon went on. “Or
-         |                                                             ^~~~~~~ Did you mean `Krypton`?
-Suggest:
-  - Replace with: “Krypton”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-    2476 | “Oh, a song, please, if the Mock Turtle would be so kind,” Alice replied, so
-    2477 | eagerly that the Gryphon said, in a rather offended tone, “Hm! No accounting for
-         |                  ^~~~~~~ Did you mean `Krypton`?
-Suggest:
-  - Replace with: “Krypton”
-
-
-
 Lint:    Capitalization (127 priority)
 Message: |
     2477 | eagerly that the Gryphon said, in a rather offended tone, “Hm! No accounting for
          |                                                            ^~ This word's canonical spelling is all-caps.
 Suggest:
   - Replace with: “HM”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-    2477 | eagerly that the Gryphon said, in a rather offended tone, “Hm! No accounting for
-         |                                                            ^~ Did you mean to spell `Hm` this way?
-Suggest:
-  - Replace with: “Ha”
-  - Replace with: “Ham”
-  - Replace with: “He”
 
 
 
@@ -2895,17 +2245,6 @@ Suggest:
   - Replace with: “dutiful”
   - Replace with: “pitiful”
   - Replace with: “potful”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-    2485 | > evening, beautiful Soup! Beau—ootiful Soo—oop! Beau—ootiful Soo—oop! Soo—oop
-         |                                         ^~~ Did you mean to spell `Soo` this way?
-Suggest:
-  - Replace with: “So”
-  - Replace with: “Soc”
-  - Replace with: “Sod”
 
 
 
@@ -2940,17 +2279,6 @@ Suggest:
 
 
 
-Lint:    Spelling (63 priority)
-Message: |
-    2485 | > evening, beautiful Soup! Beau—ootiful Soo—oop! Beau—ootiful Soo—oop! Soo—oop
-         |                                                               ^~~ Did you mean to spell `Soo` this way?
-Suggest:
-  - Replace with: “So”
-  - Replace with: “Soc”
-  - Replace with: “Sod”
-
-
-
 Lint:    Capitalization (127 priority)
 Message: |
     2485 | > evening, beautiful Soup! Beau—ootiful Soo—oop! Beau—ootiful Soo—oop! Soo—oop
@@ -2968,18 +2296,6 @@ Suggest:
   - Replace with: “oops”
   - Replace with: “op”
   - Replace with: “opp”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-    2485 | > evening, beautiful Soup! Beau—ootiful Soo—oop! Beau—ootiful Soo—oop! Soo—oop
-         |                                                                        ^~~ Did you mean to spell `Soo` this way?
-    2486 | > of the e—e—evening, Beautiful, beautiful Soup!
-Suggest:
-  - Replace with: “So”
-  - Replace with: “Soc”
-  - Replace with: “Sod”
 
 
 
@@ -3036,17 +2352,6 @@ Suggest:
 
 
 
-Lint:    Spelling (63 priority)
-Message: |
-    2490 | > beautiful Soup? Beau—ootiful Soo—oop! Beau—ootiful Soo—oop! Soo—oop of the
-         |                                ^~~ Did you mean to spell `Soo` this way?
-Suggest:
-  - Replace with: “So”
-  - Replace with: “Soc”
-  - Replace with: “Sod”
-
-
-
 Lint:    Capitalization (127 priority)
 Message: |
     2490 | > beautiful Soup? Beau—ootiful Soo—oop! Beau—ootiful Soo—oop! Soo—oop of the
@@ -3078,17 +2383,6 @@ Suggest:
 
 
 
-Lint:    Spelling (63 priority)
-Message: |
-    2490 | > beautiful Soup? Beau—ootiful Soo—oop! Beau—ootiful Soo—oop! Soo—oop of the
-         |                                                      ^~~ Did you mean to spell `Soo` this way?
-Suggest:
-  - Replace with: “So”
-  - Replace with: “Soc”
-  - Replace with: “Sod”
-
-
-
 Lint:    Capitalization (127 priority)
 Message: |
     2490 | > beautiful Soup? Beau—ootiful Soo—oop! Beau—ootiful Soo—oop! Soo—oop of the
@@ -3106,18 +2400,6 @@ Suggest:
   - Replace with: “oops”
   - Replace with: “op”
   - Replace with: “opp”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-    2490 | > beautiful Soup? Beau—ootiful Soo—oop! Beau—ootiful Soo—oop! Soo—oop of the
-         |                                                               ^~~ Did you mean to spell `Soo` this way?
-    2491 | > e—e—evening, Beautiful, beauti—FUL SOUP!”
-Suggest:
-  - Replace with: “So”
-  - Replace with: “Soc”
-  - Replace with: “Sod”
 
 
 
@@ -3152,57 +2434,6 @@ Suggest:
   - Replace with: “beauty”
   - Replace with: “beaut”
   - Replace with: “beauts”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-    2490 | > beautiful Soup? Beau—ootiful Soo—oop! Beau—ootiful Soo—oop! Soo—oop of the
-    2491 | > e—e—evening, Beautiful, beauti—FUL SOUP!”
-         |                                  ^~~ Did you mean to spell `FUL` this way?
-Suggest:
-  - Replace with: “Full”
-  - Replace with: “Flu”
-  - Replace with: “Fol”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-    2493 | “Chorus again!” cried the Gryphon, and the Mock Turtle had just begun to repeat
-         |                           ^~~~~~~ Did you mean `Krypton`?
-Suggest:
-  - Replace with: “Krypton”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-    2496 | “Come on!” cried the Gryphon, and, taking Alice by the hand, it hurried off,
-         |                      ^~~~~~~ Did you mean `Krypton`?
-Suggest:
-  - Replace with: “Krypton”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-    2499 | “What trial is it?” Alice panted as she ran; but the Gryphon only answered “Come
-         |                                                      ^~~~~~~ Did you mean `Krypton`?
-    2500 | on!” and ran the faster, while more and more faintly came, carried on the breeze
-Suggest:
-  - Replace with: “Krypton”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-    2503 | > “Soo—oop of the e—e—evening, Beautiful, beautiful Soup!”
-         |    ^~~ Did you mean to spell `Soo` this way?
-Suggest:
-  - Replace with: “So”
-  - Replace with: “Soc”
-  - Replace with: “Sod”
 
 
 
@@ -3262,26 +2493,6 @@ Message: |
          | ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     2525 | all comfortable, and it was certainly not becoming.
          | ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ This sentence is 43 words long.
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-    2534 | The twelve jurors were all writing very busily on slates. “What are they doing?”
-    2535 | Alice whispered to the Gryphon. “They can’t have anything to put down yet,
-         |                        ^~~~~~~ Did you mean `Krypton`?
-Suggest:
-  - Replace with: “Krypton”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-    2538 | “They’re putting down their names,” the Gryphon whispered in reply, “for fear
-         |                                         ^~~~~~~ Did you mean `Krypton`?
-    2539 | they should forget them before the end of the trial.”
-Suggest:
-  - Replace with: “Krypton”
 
 
 
@@ -3568,16 +2779,6 @@ Message: |
 
 
 
-Lint:    Spelling (63 priority)
-Message: |
-    2977 | plates and dishes crashed around it—once more the shriek of the Gryphon, the
-         |                                                                 ^~~~~~~ Did you mean `Krypton`?
-    2978 | squeaking of the Lizard’s slate-pencil, and the choking of the suppressed
-Suggest:
-  - Replace with: “Krypton”
-
-
-
 Lint:    Readability (127 priority)
 Message: |
     2982 | So she sat on, with closed eyes, and half believed herself in Wonderland, though
@@ -3598,16 +2799,6 @@ Message: |
          | ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     2990 | the Mock Turtle’s heavy sobs.
          | ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ This sentence is 119 words long.
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-    2987 | the sneeze of the baby, the shriek of the Gryphon, and all the other queer
-         |                                           ^~~~~~~ Did you mean `Krypton`?
-    2988 | noises, would change (she knew) to the confused clamour of the busy
-Suggest:
-  - Replace with: “Krypton”
 
 
 

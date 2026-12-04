@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { linesToString, stringToLines } from './textUtils';
+import { linesToString, obsidianTagRanges, stringToLines } from './textUtils';
 
 test('Dictionary values are reversible', () => {
 	const possibleDicts = [
@@ -82,4 +82,10 @@ test('Can handle multiple newlines', () => {
 test('Can handle carriage returns', () => {
 	const dictText = 'worda\r\n\r\nwordb\r\nwordc';
 	expect(stringToLines(dictText)).toStrictEqual(['worda', 'wordb', 'wordc']);
+});
+
+test('Obsidian tags are found, headings and numbers are not', () => {
+	const text = '# Heading\nSee #SCU/CLASC/CLASC119 and (#to-read), not #1 or a#b.\n#start';
+	const tags = obsidianTagRanges(text).map((r) => text.slice(r.from, r.to));
+	expect(tags).toEqual(['#SCU/CLASC/CLASC119', '#to-read', '#start']);
 });

@@ -6,6 +6,7 @@ export { default as Highlights } from './lint/Highlights';
 export { default as LintFramework } from './lint/LintFramework';
 export * from './lint/lintKindColor';
 export { default as PopupHandler } from './lint/PopupHandler';
+export type { AiRewriteOption, AiRewriteSection, AiRewritesProvider } from './lint/SuggestionBox';
 export { default as RenderBox } from './lint/RenderBox';
 export * from './lint/unpackLint';
 export { default as unpackLint } from './lint/unpackLint';

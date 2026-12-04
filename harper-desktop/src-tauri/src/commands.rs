@@ -52,8 +52,14 @@ pub fn application_message_handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool {
         get_ai_config,
         set_ai_config,
         list_ollama_models,
+        list_openrouter_models,
         test_ai,
         frontend_log,
+        get_obsidian_sync,
+        set_obsidian_sync,
+        detect_obsidian_vaults,
+        get_browser_sync,
+        set_browser_sync,
     ]
 }
 
@@ -77,6 +83,89 @@ async fn set_ai_config(
         .map_err(|error| error.to_string())
 }
 
+#[derive(serde::Serialize)]
+struct ObsidianSyncView {
+    enabled: bool,
+    data_path: Option<String>,
+    status: crate::obsidian_sync::SyncStatus,
+}
+
+#[tauri::command]
+async fn get_obsidian_sync(
+    config: State<'_, Arc<Mutex<Config>>>,
+) -> Result<ObsidianSyncView, String> {
+    let sync = config.lock().await.obsidian_sync.clone();
+    Ok(ObsidianSyncView {
+        enabled: sync.enabled,
+        data_path: sync.data_path,
+        status: crate::obsidian_sync::status(),
+    })
+}
+
+/// Turning sync on (or pointing it at another vault) forgets the previous shared snapshot,
+/// so the first pass merges both sides instead of overwriting either one.
+#[tauri::command]
+async fn set_obsidian_sync(
+    enabled: bool,
+    data_path: Option<String>,
+    config: State<'_, Arc<Mutex<Config>>>,
+) -> Result<(), String> {
+    let mut config = config.lock().await;
+    let previous = config.obsidian_sync.clone();
+    let next = crate::obsidian_sync::ObsidianSyncConfig { enabled, data_path };
+    if next.enabled && (!previous.enabled || previous.data_path != next.data_path) {
+        crate::obsidian_sync::reset_state();
+    }
+    config.obsidian_sync = next;
+    if let Err(error) = config.save_to_system().await {
+        config.obsidian_sync = previous;
+        return Err(error.to_string());
+    }
+    Ok(())
+}
+
+#[derive(serde::Serialize)]
+struct BrowserSyncView {
+    enabled: bool,
+    port: u16,
+    status: crate::browser_sync::BrowserSyncStatus,
+}
+
+#[tauri::command]
+async fn get_browser_sync(
+    config: State<'_, Arc<Mutex<Config>>>,
+) -> Result<BrowserSyncView, String> {
+    Ok(BrowserSyncView {
+        enabled: config.lock().await.browser_sync,
+        port: crate::browser_sync::PORT,
+        status: crate::browser_sync::status(),
+    })
+}
+
+/// Turning browser sync back on forgets the shared snapshots, so the next pass merges.
+#[tauri::command]
+async fn set_browser_sync(
+    enabled: bool,
+    config: State<'_, Arc<Mutex<Config>>>,
+) -> Result<(), String> {
+    let mut config = config.lock().await;
+    let previous = config.browser_sync;
+    if enabled && !previous {
+        crate::browser_sync::reset_state();
+    }
+    config.browser_sync = enabled;
+    if let Err(error) = config.save_to_system().await {
+        config.browser_sync = previous;
+        return Err(error.to_string());
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn detect_obsidian_vaults() -> Vec<crate::obsidian_sync::VaultInfo> {
+    crate::obsidian_sync::detect_vaults()
+}
+
 #[tauri::command]
 async fn list_ollama_models(url: String) -> Result<Vec<String>, String> {
     tauri::async_runtime::spawn_blocking(move || crate::ai::list_models(&url))
@@ -84,14 +173,27 @@ async fn list_ollama_models(url: String) -> Result<Vec<String>, String> {
         .map_err(|error| error.to_string())?
 }
 
+#[tauri::command]
+async fn list_openrouter_models(
+    zdr: bool,
+) -> Result<Vec<crate::ai::openrouter::ModelInfo>, String> {
+    tauri::async_runtime::spawn_blocking(move || crate::ai::openrouter::list_models(zdr))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
 /// Runs one sample rewrite and returns the first result and how long it took, in seconds.
 #[tauri::command]
-async fn test_ai(ai: crate::ai::AiConfig) -> Result<(String, f64), String> {
-    let (rewrites, seconds) =
+async fn test_ai(ai: crate::ai::AiConfig) -> Result<(String, f64, Option<f64>), String> {
+    let (rewrites, seconds, cost) =
         tauri::async_runtime::spawn_blocking(move || crate::ai::test_rewrite(&ai))
             .await
             .map_err(|error| error.to_string())??;
-    Ok((rewrites.into_iter().next().unwrap_or_default(), seconds))
+    Ok((
+        rewrites.into_iter().next().unwrap_or_default(),
+        seconds,
+        cost,
+    ))
 }
 
 /// Writes frontend errors to `~/Library/Logs/harper-plus.log` so WebView failures can be diagnosed

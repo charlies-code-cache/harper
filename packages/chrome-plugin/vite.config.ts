@@ -52,6 +52,8 @@ export default defineConfig(({ mode }) => {
 		resolve: {
 			alias: {
 				'@': path.resolve(__dirname, 'src'),
+				// Harper Plus: the AI engine is shared with the Obsidian plugin, not copied.
+				'@hp-ai': path.resolve(__dirname, '../obsidian-plugin/src/ai'),
 			},
 		},
 		legacy: {

@@ -25,6 +25,8 @@ export default class HarperPlugin extends Plugin {
 	private dialectSpan: HTMLSpanElement | null = null;
 	private logo: HTMLSpanElement | null = null;
 	private settings: HarperSettingTab | null = null;
+	/** The JSON this plugin last wrote to data.json, to tell its own writes from external ones. */
+	private lastSavedJson: string | null = null;
 
 	async onload() {
 		if (typeof Response === 'undefined') {
@@ -36,7 +38,7 @@ export default class HarperPlugin extends Plugin {
 
 		this.app.workspace.onLayoutReady(async () => {
 			this.state = new State(
-				(n) => this.saveData(n),
+				(n) => this.saveSettings(n),
 				() => this.app.workspace.updateOptions(),
 				editorInfoField,
 				obsidianTransport,
@@ -83,7 +85,20 @@ export default class HarperPlugin extends Plugin {
 		}
 	}
 
+	private async saveSettings(data: unknown) {
+		this.lastSavedJson = JSON.stringify(data);
+		await this.saveData(data);
+	}
+
+	/** Called when data.json changes on disk, e.g. when Harper Desktop syncs settings.
+	 * Obsidian also fires this for the plugin's own writes; reloading then would save again
+	 * and loop forever, so skip files identical to the last save (and unreadable ones, which
+	 * are usually a write still in progress). */
 	async onExternalSettingsChange() {
+		const data = await this.loadData();
+		if (data == null || JSON.stringify(data) === this.lastSavedJson) {
+			return;
+		}
 		await this.reloadSettingsFromDisk();
 	}
 

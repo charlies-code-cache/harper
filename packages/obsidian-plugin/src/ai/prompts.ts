@@ -4,6 +4,8 @@ import type { Tone } from './settings';
 export type ChatMessage = { role: 'system' | 'user'; content: string };
 
 export type PromptSpec = {
+	/** Overrides the configured sampling temperature (scans want steadier output). */
+	maxTemperature?: number;
 	messages: ChatMessage[];
 	/** JSON schema handed to Ollama's structured output. */
 	format: object;
@@ -21,7 +23,10 @@ const SYSTEM = [
 
 function system(styleNote: string): ChatMessage {
 	const note = styleNote.trim();
-	return { role: 'system', content: note.length > 0 ? `${SYSTEM} Author preference: ${note}` : SYSTEM };
+	return {
+		role: 'system',
+		content: note.length > 0 ? `${SYSTEM} Author preference: ${note}` : SYSTEM,
+	};
 }
 
 /** What a rewrite should accomplish. */
@@ -41,9 +46,20 @@ export function goalKey(goal: RewriteGoal): string {
 	}
 }
 
+/** Bumped whenever a prompt changes, so cached results from the old prompt are not reused. */
+export const PROMPT_VERSION = 2;
+
+/** True for Harper's "This sentence is N words long." readability flag. */
+export function isLongSentenceProblem(problem: string): boolean {
+	return /sentence is \d+ words long/i.test(problem);
+}
+
 function goalInstruction(goal: RewriteGoal): string {
 	switch (goal.kind) {
 		case 'fix':
+			if (isLongSentenceProblem(goal.problem)) {
+				return 'The TEXT is one sentence that is too long. Split it into two or three shorter sentences at its natural breaks. Keep the author\'s own words: only change punctuation and add or adjust the few words each new sentence needs to stand on its own (such as "It" or "This"). Do not delete, summarize, or reword anything else, and keep every name, title, number, and quotation mark exactly as written.';
+			}
 			return `A grammar checker flagged this problem: "${goal.problem}". Edit the TEXT so the problem is gone, changing as few words as possible. If the problem is length, split or tighten it.`;
 		case 'tone':
 			return `Rewrite the TEXT so it sounds more ${goal.tone}, without changing what it says.`;
@@ -82,10 +98,12 @@ export function rewritePrompt(
 	};
 }
 
-export type FindingType = 'clarity' | 'conciseness' | 'word_choice' | 'fluency';
+export type FindingType = 'grammar' | 'clarity' | 'conciseness' | 'word_choice' | 'fluency';
 
 export function findingLabel(type: FindingType): string {
 	switch (type) {
+		case 'grammar':
+			return 'Correctness';
 		case 'clarity':
 			return 'Clarity';
 		case 'conciseness':
@@ -98,10 +116,15 @@ export function findingLabel(type: FindingType): string {
 }
 
 export function scanPrompt(paragraph: string, types: FindingType[], styleNote: string): PromptSpec {
+	// Errors first, so when two flags cover the same words the correction wins.
+	const order: FindingType[] = ['grammar', 'clarity', 'conciseness', 'word_choice', 'fluency'];
+	types = order.filter((t) => types.includes(t));
 	const descriptions: Record<FindingType, string> = {
-		clarity: 'clarity (hard to follow, vague, or ambiguous)',
-		conciseness: 'conciseness (wordy, padded, or redundant)',
-		word_choice: 'word_choice (a weak, vague, or imprecise word that has a stronger option)',
+		grammar:
+			'grammar (a clear error: a wrong or misspelled word such as "loosing" for "losing", a doubled word, subject-verb disagreement, a missing or extra word, or a year, name, or title that contradicts the rest of the text)',
+		clarity: 'clarity (genuinely hard to follow or ambiguous)',
+		conciseness: 'conciseness (padded or redundant wording that can be cut)',
+		word_choice: 'word_choice (a vague or imprecise word with a clearly better option)',
 		fluency: 'fluency (awkward or unnatural phrasing)',
 	};
 	return {
@@ -109,7 +132,16 @@ export function scanPrompt(paragraph: string, types: FindingType[], styleNote: s
 			system(styleNote),
 			{
 				role: 'user',
-				content: `Review the PARAGRAPH for these problem types only: ${types.map((t) => descriptions[t]).join('; ')}.\nFlag at most 3 clear problems that a skilled editor would change. Ignore spelling, grammar, punctuation, citations, and personal style. If the writing is fine, return an empty list.\nFor each problem, copy the exact text span from the paragraph into "quote", character for character. For word_choice, quote only the weak word or short phrase; for the other types, quote the clause or sentence. Set "type", and give a "reason" under 12 words.\n\nPARAGRAPH:\n${paragraph}`,
+				content: [
+					`Review the PARAGRAPH for these problem types only: ${types.map((t) => descriptions[t]).join('; ')}.`,
+					'The paragraph may come from an outline or notes. Never flag: outline labels ("Topic sentence.", "Pivot.", "Circle back."), notes or instructions the author wrote to themself, citations and page numbers such as "(p. 37)" or "Senior (1996)", titles of works, link text, URLs, or short quotations from a film or source. Names of people, characters, and products are never errors.',
+					'Never delete or swap words that carry the author\'s argument or analysis (such as "patriarchal" or "purgatory"), never remove citations, and never change verb tense unless it is clearly inconsistent within the same sentence.',
+					'Flag at most 4 problems that a skilled editor would definitely change. Skip personal style, synonym swaps of equal strength, and spelling or punctuation a basic checker already catches. If the writing is fine, return an empty list.',
+					'List grammar problems first. For each problem: "quote" is the exact text copied from the paragraph character for character. Keep it short: for grammar and word_choice, only the words that change plus at most one word on each side; for the other types, the shortest clause that needs editing. "fix" is the corrected replacement for the quote, changing as few words as possible and keeping the meaning. "type" is the problem type. "reason" says specifically what is wrong, in under 12 words.',
+					'',
+					'PARAGRAPH:',
+					paragraph,
+				].join('\n'),
 			},
 		],
 		format: {
@@ -117,21 +149,23 @@ export function scanPrompt(paragraph: string, types: FindingType[], styleNote: s
 			properties: {
 				issues: {
 					type: 'array',
-					maxItems: 3,
+					maxItems: 4,
 					items: {
 						type: 'object',
 						properties: {
 							quote: { type: 'string' },
+							fix: { type: 'string' },
 							type: { type: 'string', enum: types },
 							reason: { type: 'string' },
 						},
-						required: ['quote', 'type', 'reason'],
+						required: ['quote', 'fix', 'type', 'reason'],
 					},
 				},
 			},
 			required: ['issues'],
 		},
-		numPredict: 400,
+		numPredict: 600,
+		maxTemperature: 0.2,
 	};
 }
 

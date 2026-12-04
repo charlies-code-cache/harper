@@ -58,21 +58,35 @@ import {
 	type UnitResponse,
 	type WeirpackMeta,
 } from '../protocol';
+import { withAiDefaults } from '@hp-ai/settings';
+import { AI_SETTINGS_KEY } from '../ai/protocol';
+import {
+	DESKTOP_SYNC_KEY,
+	DESKTOP_SYNC_STATUS_KEY,
+	DESKTOP_SYNC_URL,
+	type DesktopSyncStatus,
+	sameJson,
+} from '../desktopSync';
+import { handleAiRequest, isAiRequest } from './ai';
 import { detectBrowserDialect } from './detectDialect';
 
 console.log('background is running');
 
-chrome.runtime.onInstalled.addListener((details) => {
-	if (details.reason === chrome.runtime.OnInstalledReason.INSTALL) {
-		chrome.runtime.setUninstallURL('https://writewithharper.com/uninstall-browser-extension');
-		chrome.tabs.create({
-			url: 'https://writewithharper.com/install-browser-extension',
-		});
-	}
-});
+// Harper Plus: the fork does not open upstream's install/uninstall pages.
 
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
-	handleRequest(request, sender).then(sendResponse);
+	// Harper Plus: content scripts message constantly while the user writes, so this keeps the
+	// settings fresh exactly when they matter.
+	maybeSyncWithDesktop();
+	const handled = isAiRequest(request)
+		? handleAiRequest(request, (domain) =>
+				shouldLintForRequest({ kind: 'lint', domain, text: '' }, sender),
+			)
+		: handleRequest(request, sender);
+	handled.then(sendResponse).catch((e) => {
+		console.error('Harper Plus request failed', e);
+		sendResponse(undefined);
+	});
 
 	return true;
 });
@@ -969,3 +983,176 @@ async function loadStoredWeirpacksIntoLinter(): Promise<void> {
 		}
 	}
 }
+
+// ── Harper Plus: settings sync with Harper Desktop ────────────────────────────────────────
+
+/** Settings in the shape of the Obsidian plugin's `data.json`, which Harper Desktop reads. */
+type SharedSettings = {
+	dialect: Dialect;
+	lintSettings: Record<string, boolean | null>;
+	userDictionary: string[];
+	ignoredLints: string;
+	ai: Record<string, unknown>;
+};
+
+const DESKTOP_SYNC_MIN_GAP_MS = 5000;
+const DESKTOP_SYNC_ALARM = 'harper-plus-desktop-sync';
+const SYNCED_STORAGE_KEYS = ['dialect', 'lintConfig', 'userDictionary', 'ignoredLints', AI_SETTINGS_KEY];
+
+let desktopSyncInFlight: Promise<void> | null = null;
+let lastDesktopSync = 0;
+let desktopSyncTimer: ReturnType<typeof setTimeout> | undefined;
+/** True while this page writes settings it got from Harper Desktop. */
+let applyingDesktopSettings = false;
+
+function maybeSyncWithDesktop(minGapMs = DESKTOP_SYNC_MIN_GAP_MS): void {
+	if (desktopSyncInFlight || Date.now() - lastDesktopSync < minGapMs) return;
+	lastDesktopSync = Date.now();
+	desktopSyncInFlight = syncWithDesktop()
+		.catch((e) => console.error('Harper Plus: desktop sync failed', e))
+		.finally(() => {
+			desktopSyncInFlight = null;
+			lastDesktopSync = Date.now();
+		});
+}
+
+async function setDesktopSyncStatus(patch: Partial<DesktopSyncStatus>): Promise<void> {
+	const stored = await chrome.storage.local.get(DESKTOP_SYNC_STATUS_KEY);
+	const prev: DesktopSyncStatus = stored[DESKTOP_SYNC_STATUS_KEY] ?? {
+		lastSyncMs: null,
+		action: null,
+		error: null,
+	};
+	const next = { ...prev, ...patch };
+	if (!sameJson(prev, next)) {
+		await chrome.storage.local.set({ [DESKTOP_SYNC_STATUS_KEY]: next });
+	}
+}
+
+async function readSharedSettings(): Promise<SharedSettings> {
+	await ensureLinterReady();
+	const stored = await chrome.storage.local.get(AI_SETTINGS_KEY);
+	return {
+		dialect: await getDialect(),
+		lintSettings: (await getLintConfig()) as Record<string, boolean | null>,
+		userDictionary: (await getUserDictionary()) ?? [],
+		ignoredLints: await getIgnoredLints(),
+		ai: withAiDefaults(stored[AI_SETTINGS_KEY]) as unknown as Record<string, unknown>,
+	};
+}
+
+/** Ignored-lint hashes are u64s, too big for JS numbers, so compare their digits as text. */
+function ignoredHashes(state: string): string[] {
+	return (state.match(/\d+/g) ?? []).sort();
+}
+
+function sameSet(a: string[], b: string[]): boolean {
+	return sameJson([...new Set(a)].sort(), [...new Set(b)].sort());
+}
+
+/** Harper Desktop treats null and the curated default the same, so only overrides count. */
+function sameRules(
+	a: Record<string, boolean | null>,
+	b: Record<string, boolean | null>,
+	defaults: Record<string, boolean | null>,
+): boolean {
+	const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+	const effective = (r: Record<string, boolean | null>, k: string) => r[k] ?? defaults[k] ?? null;
+	return [...keys].every((k) => effective(a, k) === effective(b, k));
+}
+
+/** Per-install id, so each browser profile keeps its own shared snapshot in Harper Desktop. */
+async function desktopSyncClientId(): Promise<string> {
+	const key = 'desktopSyncClientId';
+	const stored = await chrome.storage.local.get(key);
+	if (typeof stored[key] === 'string') return stored[key];
+	const engine = (globalThis as any).browser?.runtime?.getBrowserInfo ? 'firefox' : 'chrome';
+	const id = `${engine}-${crypto.randomUUID().slice(0, 8)}`;
+	await chrome.storage.local.set({ [key]: id });
+	return id;
+}
+
+async function syncWithDesktop(): Promise<void> {
+	const { [DESKTOP_SYNC_KEY]: syncConfig } = await chrome.storage.local.get(DESKTOP_SYNC_KEY);
+	if (syncConfig?.enabled === false) return;
+
+	if (!(await chrome.permissions.contains({ origins: ['http://127.0.0.1/*'] }))) {
+		await setDesktopSyncStatus({
+			error: 'Harper Plus needs access to websites to reach Harper Desktop. Use "Allow access" above.',
+		});
+		return;
+	}
+
+	const local = await readSharedSettings();
+	const client = await desktopSyncClientId();
+
+	let res: globalThis.Response;
+	try {
+		res = await fetch(DESKTOP_SYNC_URL, {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json', 'X-Harper-Plus': '1' },
+			body: JSON.stringify({ client, settings: local }),
+		});
+	} catch {
+		await setDesktopSyncStatus({ error: 'Harper Desktop is not running.' });
+		return;
+	}
+	const body = await res.json().catch(() => null);
+	if (!res.ok || !body?.settings) {
+		await setDesktopSyncStatus({ error: body?.error ?? `Harper Desktop answered ${res.status}.` });
+		return;
+	}
+
+	const remote = body.settings as SharedSettings;
+	const defaults = JSON.parse(await linter.getDefaultLintConfigAsJSON());
+	const harperChanged =
+		remote.dialect !== local.dialect ||
+		!sameRules(remote.lintSettings ?? {}, local.lintSettings, defaults) ||
+		!sameSet(remote.userDictionary ?? [], local.userDictionary) ||
+		!sameJson(ignoredHashes(remote.ignoredLints ?? ''), ignoredHashes(local.ignoredLints));
+	const aiChanged = Object.entries(remote.ai ?? {}).some(([k, v]) => !sameJson(local.ai[k], v));
+
+	applyingDesktopSettings = true;
+	try {
+		if (harperChanged) {
+			await chrome.storage.local.set({
+				dialect: remote.dialect,
+				lintConfig: JSON.stringify(remote.lintSettings ?? {}),
+				userDictionary: remote.userDictionary ?? [],
+				ignoredLints: remote.ignoredLints,
+			});
+			linterHasPersistedState = true;
+			linterReady = linterReady.then(() => initializeLinter(remote.dialect));
+			await linterReady;
+		}
+		if (aiChanged) {
+			await chrome.storage.local.set({
+				[AI_SETTINGS_KEY]: withAiDefaults({ ...local.ai, ...remote.ai }),
+			});
+		}
+	} finally {
+		applyingDesktopSettings = false;
+	}
+
+	await setDesktopSyncStatus({ lastSyncMs: Date.now(), action: body.action ?? null, error: null });
+}
+
+// Push changes made in the browser (options page, ignores, new dictionary words) promptly.
+chrome.storage.onChanged.addListener((changes, area) => {
+	if (area !== 'local' || applyingDesktopSettings) return;
+	const relevant =
+		SYNCED_STORAGE_KEYS.some((k) => k in changes) ||
+		(DESKTOP_SYNC_KEY in changes && changes[DESKTOP_SYNC_KEY].newValue?.enabled !== false);
+	if (!relevant) return;
+	clearTimeout(desktopSyncTimer);
+	desktopSyncTimer = setTimeout(() => maybeSyncWithDesktop(0), 1000);
+});
+
+chrome.permissions?.onAdded?.addListener(() => maybeSyncWithDesktop(0));
+
+// Background pages sleep when idle; the alarm wakes this one so desktop changes still arrive.
+chrome.alarms?.create(DESKTOP_SYNC_ALARM, { periodInMinutes: 0.5 });
+chrome.alarms?.onAlarm.addListener((alarm) => {
+	if (alarm.name === DESKTOP_SYNC_ALARM) maybeSyncWithDesktop(0);
+});
+linterReady.then(() => maybeSyncWithDesktop(0));

@@ -13,8 +13,8 @@ use self::{
     draw_highlight::draw_highlight,
     popup_layout::{PopupLayout, approach},
     render_lint_card::{
-        AiCard, FIRST_ROW_OFFSET, GCARD_MAX_HEIGHT, LintCardAction, gcard_layout, render_gcard, TipLayout, popup_layout_for_lint, render_lint_card,
-        row_count, sidebar_target,
+        AiCard, FIRST_ROW_OFFSET, GCARD_MAX_HEIGHT, LintCardAction, TipLayout, gcard_layout,
+        popup_layout_for_lint, render_gcard, render_lint_card, row_count, sidebar_target,
     },
 };
 use super::{AddToDictionary, DisableRule, IgnoreLint, OpenSettings};
@@ -154,6 +154,11 @@ impl RenderState {
     /// longer refers to the same rule, span, and source text. Forget the shown suggestion when the
     /// refreshed lint has fewer rows. Conservatively closing on source changes prevents a popup
     /// (and its tip) from silently moving to another occurrence after an edit or lint reordering.
+    /// Whether a suggestion card is open (it may be waiting on AI results and needs repaints).
+    pub fn has_open_card(&self) -> bool {
+        self.highlighted_lint.is_some()
+    }
+
     pub fn set_lints(&mut self, lints: Vec<ActionableLint>) {
         let same_lint = self.highlighted_lint.is_some_and(|index| {
             self.lints()
@@ -343,8 +348,21 @@ impl RenderState {
                     tones_enabled: config.tone_rewrites,
                     active_tone: self.ai_tone,
                     target_start: t.span.start,
-                    focus: (positioned_lint.lint.span.start, positioned_lint.lint.span.end),
+                    focus: (
+                        positioned_lint.lint.span.start,
+                        positioned_lint.lint.span.end,
+                    ),
                     primary: positioned_lint.lint.suggestions.is_empty(),
+                    whole_sentence: matches!(
+                        t.goal,
+                        ai::RewriteGoal::Tone(_)
+                            | ai::RewriteGoal::Finding {
+                                kind: ai::FindingType::Clarity
+                                    | ai::FindingType::Conciseness
+                                    | ai::FindingType::Fluency,
+                                ..
+                            }
+                    ),
                     tone_summary: if config.tone_detection
                         && source_text.split_whitespace().count() >= 12
                     {
@@ -375,7 +393,8 @@ impl RenderState {
                         .as_mut()
                         .and_then(|lints| lints.get_mut(index))
                     {
-                        actionable_lint.apply_replacement(harper_core::Span::new(start, end), &text);
+                        actionable_lint
+                            .apply_replacement(harper_core::Span::new(start, end), &text);
                     }
                     self.close_popup();
                 }

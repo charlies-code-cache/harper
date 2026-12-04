@@ -1,5 +1,5 @@
 import type { LintOptions } from 'harper.js';
-import { closestBox, type IgnorableLintBox } from './Box';
+import { type Box, closestBox, type IgnorableLintBox } from './Box';
 import { isGoogleDocsTarget } from './computeLintBoxes/googleDocsUtilities';
 import computeLintBoxes from './computeLintBoxes/index';
 import { isHeading, isVisible } from './domUtils';
@@ -7,6 +7,7 @@ import { getCaretPosition, getCMRoot } from './editorUtils';
 import { getGoogleDocsLintWindows, MAX_LINT_TEXT_LENGTH } from './googleDocsLintWindows';
 import Highlights from './Highlights';
 import PopupHandler from './PopupHandler';
+import type { AiRewritesProvider } from './SuggestionBox';
 import { remapLintToCurrentSource } from './spanMapping';
 import type { UnpackedLint, UnpackedLintGroups } from './unpackLint';
 
@@ -28,6 +29,7 @@ type FrameworkActions = {
 	addToUserDictionary?: (words: string[]) => Promise<void>;
 	reportError?: (lint: UnpackedLint, ruleId: string) => Promise<void>;
 	setRuleEnabled?: (ruleId: string, enabled: boolean) => Promise<void> | void;
+	aiRewrites?: AiRewritesProvider;
 };
 
 /** Events on an input (any kind) that can trigger a re-render. */
@@ -43,6 +45,39 @@ const PAGE_EVENTS = [
 	'selectionchange',
 ];
 
+/**
+ * Harper Plus: minimum pause after typing before a fresh lint pass runs, regardless of the
+ * user's delay setting (which defaults to 0 and otherwise lints on every keystroke).
+ */
+const MIN_TYPING_LINT_DELAY_MS = 600;
+/**
+ * Harper Plus: while the user typed within this window, lints touching the caret (the word
+ * being typed) are hidden so half-written words are not flagged.
+ */
+const TYPING_IDLE_MS = 1200;
+
+/** True when an event is the user actually editing text (not scrolling, focusing, or moving the caret). */
+function isTypingEvent(event: unknown): boolean {
+	if (Array.isArray(event)) {
+		// MutationObserver callback: characterData changes in the target.
+		return event.some((m) => m instanceof MutationRecord && m.type === 'characterData');
+	}
+	if (!(event instanceof Event)) return false;
+	switch (event.type) {
+		case 'input':
+		case 'paste':
+		case 'compositionend':
+			return true;
+		case 'keydown': {
+			const e = event as KeyboardEvent;
+			if (e.ctrlKey || e.metaKey || e.altKey) return false;
+			return e.key.length === 1 || e.key === 'Backspace' || e.key === 'Delete' || e.key === 'Enter';
+		}
+		default:
+			return false;
+	}
+}
+
 /** Orchestrates linting and rendering in response to events on the page. */
 export default class LintFramework {
 	private highlights: Highlights;
@@ -53,12 +88,14 @@ export default class LintFramework {
 	private renderRequested = false;
 	private lintDelayTimer: number | null = null;
 	private lastInputAt = 0;
+	private lastTypingAt = 0;
+	private typingIdleTimer: number | null = null;
 	private lastLints: { target: HTMLElement; lints: UnpackedLintGroups }[] = [];
 	private lastBoxes: IgnorableLintBox[] = [];
 	private lastLintBoxes: IgnorableLintBox[] = [];
 
 	/** The function to be called to re-render the highlights. This is a variable because it is used to register/deregister event listeners. */
-	private updateEventCallback: () => void;
+	private updateEventCallback: (event?: unknown) => void;
 
 	/** Function used to fetch lints for a given text/domain. */
 	private lintProvider: (
@@ -86,13 +123,15 @@ export default class LintFramework {
 			addToUserDictionary: actions.addToUserDictionary,
 			reportError: actions.reportError,
 			setRuleEnabled: actions.setRuleEnabled,
+			aiRewrites: actions.aiRewrites,
 		});
 		this.targets = new Set();
 		this.scrollableAncestors = new Set();
 		this.lastLints = [];
 
-		this.updateEventCallback = () => {
+		this.updateEventCallback = (event?: unknown) => {
 			this.lastInputAt = Date.now();
+			if (isTypingEvent(event)) this.markTyping();
 			this.update();
 		};
 
@@ -105,6 +144,19 @@ export default class LintFramework {
 		timeoutCallback();
 
 		this.attachWindowListeners();
+		// A click ends the typing burst: it moves the caret on purpose (often into a lint to open
+		// its popup), so caret-adjacent lints must not be hidden after it.
+		window.addEventListener('pointerdown', () => this.endTyping(), true);
+	}
+
+	private endTyping() {
+		if (this.lastTypingAt === 0) return;
+		this.lastTypingAt = 0;
+		if (this.typingIdleTimer != null) {
+			window.clearTimeout(this.typingIdleTimer);
+			this.typingIdleTimer = null;
+		}
+		this.requestRender();
 	}
 
 	/** Enable optional hover activation without changing click or keyboard activation. */
@@ -125,14 +177,33 @@ export default class LintFramework {
 		return onScreen;
 	}
 
+	/** Record a keystroke and re-render once the user has paused, revealing caret-adjacent lints. */
+	private markTyping() {
+		this.lastTypingAt = Date.now();
+		if (this.typingIdleTimer != null) window.clearTimeout(this.typingIdleTimer);
+		this.typingIdleTimer = window.setTimeout(() => {
+			this.typingIdleTimer = null;
+			this.requestRender();
+		}, TYPING_IDLE_MS + 20);
+	}
+
+	private isTyping(): boolean {
+		return Date.now() - this.lastTypingAt < TYPING_IDLE_MS;
+	}
+
 	async update() {
 		this.requestRender();
 		this.requestLintUpdate();
 	}
 
 	async requestLintUpdate(immediate = false): Promise<void> {
-		const delay = (await this.actions.getDelay?.()) ?? 0;
-		const remainingDelay = delay - (Date.now() - this.lastInputAt);
+		const userDelay = (await this.actions.getDelay?.()) ?? 0;
+		// Keystrokes always get at least a short pause; other events honor the user's setting.
+		const sinceTyping = Date.now() - this.lastTypingAt;
+		const typingRemaining = MIN_TYPING_LINT_DELAY_MS - sinceTyping;
+		const userRemaining = userDelay - (Date.now() - this.lastInputAt);
+		const delay = Math.max(userDelay, typingRemaining > 0 ? MIN_TYPING_LINT_DELAY_MS : 0);
+		const remainingDelay = Math.max(userRemaining, typingRemaining);
 
 		// Extend the delay if there is one in effect (this is the debounce behavior).
 		if (!immediate && delay > 0 && remainingDelay > 0) {
@@ -402,7 +473,7 @@ export default class LintFramework {
 		this.renderRequested = true;
 
 		requestAnimationFrame(() => {
-			const boxes = this.lastLints.flatMap(({ target, lints }) => {
+			let boxes = this.lastLints.flatMap(({ target, lints }) => {
 				if (!target) {
 					return [];
 				}
@@ -436,6 +507,13 @@ export default class LintFramework {
 					}),
 				);
 			});
+			// While typing, hide lints at the caret: the word there is probably unfinished.
+			if (this.isTyping()) {
+				const caret = getCaretPosition();
+				if (caret != null) {
+					boxes = boxes.filter((box) => !touchesCaret(box, caret));
+				}
+			}
 			this.lastLintBoxes = boxes;
 			this.highlights.renderLintBoxes(boxes);
 			this.popupHandler.updateLintBoxes(boxes);
@@ -444,6 +522,14 @@ export default class LintFramework {
 			this.lastBoxes = boxes;
 		});
 	}
+}
+
+/** True when the caret sits inside or directly against a lint's box on the same line. */
+function touchesCaret(box: Box, caret: Box): boolean {
+	const caretMidY = caret.y + caret.height / 2;
+	const sameLine = caretMidY >= box.y - 2 && caretMidY <= box.y + box.height + 2;
+	const slack = 3;
+	return sameLine && caret.x >= box.x - slack && caret.x <= box.x + box.width + slack;
 }
 
 /**

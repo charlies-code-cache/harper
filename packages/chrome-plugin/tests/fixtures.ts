@@ -29,12 +29,8 @@ const test = base.extend({
 				await context.route(`${welcomeUrl}**`, (route) =>
 					route.fulfill({ contentType: 'text/html', body: '<title>Installed</title>' }),
 				);
-				await expect
-					.poll(() => context.pages().some((page) => page.url().startsWith(welcomeUrl)), {
-						timeout: 90000,
-						message: 'The extension install hook should open its welcome tab',
-					})
-					.toBe(true);
+				// Harper Plus no longer opens upstream's welcome tab; close it only if one appears.
+				await new Promise((r) => setTimeout(r, 1000));
 				for (const page of context.pages()) {
 					if (page.url().startsWith(welcomeUrl)) await page.close();
 				}

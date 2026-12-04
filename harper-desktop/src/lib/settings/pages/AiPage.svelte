@@ -10,8 +10,11 @@ let error = '';
 let saving = false;
 let testing = false;
 let testResult = '';
+let orModels: { id: string; label: string }[] = [];
+let orStatus = '';
+let extraError = '';
 
-type Toggle = 'enabled' | 'rewrites' | 'clarity' | 'word_choice' | 'tone_detection' | 'tone_rewrites';
+type Toggle = 'enabled' | 'rewrites' | 'clarity' | 'word_choice' | 'tone_detection' | 'tone_rewrites' | 'pause_on_battery';
 
 const FEATURES: { key: Toggle; title: string; description: string }[] = [
 	{
@@ -39,6 +42,12 @@ const FEATURES: { key: Toggle; title: string; description: string }[] = [
 		title: 'Tone rewrites',
 		description: 'Show Formal, Casual, Confident, Friendly, and Concise buttons in popups.',
 	},
+	{
+		key: 'pause_on_battery',
+		title: 'Pause background AI on battery',
+		description:
+			'On battery, skip paragraph scans and rewrite prefetching. Opening a popup still asks the AI.',
+	},
 ];
 
 onMount(() => {
@@ -56,16 +65,42 @@ async function load() {
 
 async function refreshModels() {
 	if (ai == null) return;
+	if (ai.provider === 'openrouter') {
+		await refreshOpenRouter();
+		return;
+	}
 	status = 'Checking Ollama...';
 	try {
 		models = await Client.listOllamaModels(ai.ollama_url);
 		status =
 			models.length > 0
 				? `Connected to Ollama. ${models.length} model${models.length === 1 ? '' : 's'} installed.`
-				: 'Connected, but no models are installed. Run "ollama pull gemma3:4b".';
+				: 'Connected, but no models are installed. Run "ollama pull gemma3:12b".';
 	} catch (e) {
 		models = [];
 		status = `Could not reach Ollama at ${ai.ollama_url}: ${e}`;
+	}
+}
+
+async function refreshOpenRouter() {
+	if (ai == null) return;
+	orStatus = 'Loading OpenRouter models...';
+	try {
+		orModels = await Client.listOpenRouterModels(ai.openrouter_zdr);
+		orStatus = `${orModels.length} models with structured output${ai.openrouter_zdr ? ' and a ZDR endpoint' : ''}.`;
+	} catch (e) {
+		orModels = [];
+		orStatus = `Could not load the OpenRouter model list: ${e}`;
+	}
+}
+
+function validJson(raw: string): boolean {
+	if (raw.trim() === '') return true;
+	try {
+		const v = JSON.parse(raw);
+		return typeof v === 'object' && v !== null && !Array.isArray(v);
+	} catch {
+		return false;
 	}
 }
 
@@ -90,8 +125,9 @@ async function runTest() {
 	testing = true;
 	testResult = 'Asking the model for a sample rewrite...';
 	try {
-		const [rewrite, seconds] = await Client.testAi(ai);
-		testResult = `Works (${seconds.toFixed(1)}s): ${rewrite}`;
+		const [rewrite, seconds, cost] = await Client.testAi(ai);
+		const price = cost == null ? '' : `, $${cost.toFixed(6)}`;
+		testResult = `Works (${seconds.toFixed(1)}s${price}): ${rewrite}`;
 	} catch (e) {
 		testResult = `Test failed: ${e}`;
 	} finally {
@@ -99,6 +135,7 @@ async function runTest() {
 	}
 }
 
+$: orLabel = ai == null ? '' : (orModels.find((m) => m.id === ai?.openrouter_model)?.label ?? '');
 $: modelOptions = ai == null ? [] : models.includes(ai.model) ? models : [ai.model, ...models];
 </script>
 
@@ -109,8 +146,8 @@ $: modelOptions = ai == null ? [] : models.includes(ai.model) ? models : [ai.mod
     <div class="stanza">
       <div class="eyebrow">Harper Plus AI</div>
       <p class="section-copy">
-        Writing help from a local Ollama model: rewrites, clarity, tone, and word choice. Nothing
-        leaves this computer.
+        Writing help from a local Ollama model or a hosted model through OpenRouter: rewrites,
+        clarity, tone, and word choice.
       </p>
       <div class="rows">
         <SettingRow top>
@@ -134,38 +171,236 @@ $: modelOptions = ai == null ? [] : models.includes(ai.model) ? models : [ai.mod
     <div class="stanza">
       <div class="eyebrow">Model</div>
       <div class="inline-row">
-        <label for="ollama-url">Ollama URL:</label>
-        <input
-          id="ollama-url"
-          class="select wide"
-          value={ai.ollama_url}
-          on:change={async (event) => {
-            const value = event.currentTarget.value.trim();
-            await save({ ollama_url: value || 'http://localhost:11434' });
-            await refreshModels();
-          }}
-        />
-      </div>
-      <div class="inline-row">
-        <label for="ollama-model">Model:</label>
+        <label for="ai-provider">Provider:</label>
         <Select
           unstyled
-          id="ollama-model"
+          id="ai-provider"
           class="select wide"
-          value={ai.model}
-          on:change={(event) =>
-            save({ model: (event.detail.currentTarget as HTMLSelectElement).value })}
+          value={ai.provider}
+          on:change={async (event) => {
+            await save({
+              provider: (event.detail.currentTarget as HTMLSelectElement).value as AiConfig['provider'],
+            });
+            await refreshModels();
+          }}
         >
-          {#each modelOptions as name}
-            <option value={name}>{name}</option>
-          {/each}
+          <option value="ollama">Ollama (local, nothing leaves this computer)</option>
+          <option value="openrouter">OpenRouter (cloud)</option>
         </Select>
-        <Button unstyled class="button" type="button" on:click={refreshModels}>Refresh</Button>
-        <Button unstyled class="button" type="button" disabled={testing} on:click={runTest}>
-          {testing ? 'Testing...' : 'Test'}
-        </Button>
       </div>
-      <p class="result-summary">{status}</p>
+      {#if ai.provider === 'ollama'}
+        <div class="inline-row">
+          <label for="ollama-url">Ollama URL:</label>
+          <input
+            id="ollama-url"
+            class="select wide"
+            value={ai.ollama_url}
+            on:change={async (event) => {
+              const value = event.currentTarget.value.trim();
+              await save({ ollama_url: value || 'http://localhost:11434' });
+              await refreshModels();
+            }}
+          />
+        </div>
+        <div class="inline-row">
+          <label for="ollama-model">Model:</label>
+          <Select
+            unstyled
+            id="ollama-model"
+            class="select wide"
+            value={ai.model}
+            on:change={(event) =>
+              save({ model: (event.detail.currentTarget as HTMLSelectElement).value })}
+          >
+            {#each modelOptions as name}
+              <option value={name}>{name}</option>
+            {/each}
+          </Select>
+          <Button unstyled class="button" type="button" on:click={refreshModels}>Refresh</Button>
+          <Button unstyled class="button" type="button" disabled={testing} on:click={runTest}>
+            {testing ? 'Testing...' : 'Test'}
+          </Button>
+        </div>
+        <p class="result-summary">{status}</p>
+      {:else}
+        <div class="inline-row">
+          <label for="or-key">API key:</label>
+          <input
+            id="or-key"
+            class="select wide"
+            type="password"
+            placeholder="sk-or-..."
+            value={ai.openrouter_api_key}
+            on:change={(event) => save({ openrouter_api_key: event.currentTarget.value.trim() })}
+          />
+        </div>
+        <div class="inline-row">
+          <label for="or-model">Model:</label>
+          <input
+            id="or-model"
+            class="select wide"
+            list="or-model-list"
+            placeholder="anthropic/claude-haiku-5.5"
+            value={ai.openrouter_model}
+            on:change={(event) => save({ openrouter_model: event.currentTarget.value.trim() })}
+          />
+          <datalist id="or-model-list">
+            {#each orModels as m}
+              <option value={m.id}>{m.label}</option>
+            {/each}
+          </datalist>
+          <Button unstyled class="button" type="button" on:click={refreshOpenRouter}>Refresh</Button>
+          <Button unstyled class="button" type="button" disabled={testing} on:click={runTest}>
+            {testing ? 'Testing...' : 'Test'}
+          </Button>
+        </div>
+        <p class="result-summary">{orLabel || orStatus}</p>
+        <div class="rows">
+          <SettingRow top>
+            <strong>Zero data retention only</strong>
+            <p>Route only to endpoints that do not store prompts (provider.zdr).</p>
+            <Checkbox
+              slot="control"
+              appearance="settings"
+              checked={ai.openrouter_zdr}
+              disabled={saving}
+              on:click={async () => {
+                await save({ openrouter_zdr: !ai?.openrouter_zdr });
+                await refreshOpenRouter();
+              }}
+            >
+              {#if ai.openrouter_zdr}<CheckIcon className="control-icon" />{/if}
+            </Checkbox>
+          </SettingRow>
+          <SettingRow top>
+            <strong>Deny data collection</strong>
+            <p>Skip providers that may store or train on prompts (provider.data_collection).</p>
+            <Checkbox
+              slot="control"
+              appearance="settings"
+              checked={ai.openrouter_deny_data_collection}
+              disabled={saving}
+              on:click={() =>
+                save({ openrouter_deny_data_collection: !ai?.openrouter_deny_data_collection })}
+            >
+              {#if ai.openrouter_deny_data_collection}<CheckIcon className="control-icon" />{/if}
+            </Checkbox>
+          </SettingRow>
+          <SettingRow top>
+            <strong>Allow fallbacks</strong>
+            <p>If preferred providers fail, try others that still match these filters.</p>
+            <Checkbox
+              slot="control"
+              appearance="settings"
+              checked={ai.openrouter_allow_fallbacks}
+              disabled={saving}
+              on:click={() => save({ openrouter_allow_fallbacks: !ai?.openrouter_allow_fallbacks })}
+            >
+              {#if ai.openrouter_allow_fallbacks}<CheckIcon className="control-icon" />{/if}
+            </Checkbox>
+          </SettingRow>
+          <SettingRow top>
+            <strong>Require parameter support</strong>
+            <p>Only use providers that honor every parameter, including structured JSON output.</p>
+            <Checkbox
+              slot="control"
+              appearance="settings"
+              checked={ai.openrouter_require_parameters}
+              disabled={saving}
+              on:click={() =>
+                save({ openrouter_require_parameters: !ai?.openrouter_require_parameters })}
+            >
+              {#if ai.openrouter_require_parameters}<CheckIcon className="control-icon" />{/if}
+            </Checkbox>
+          </SettingRow>
+        </div>
+        <div class="inline-row">
+          <label for="or-sort">Sort providers by:</label>
+          <Select
+            unstyled
+            id="or-sort"
+            class="select wide"
+            value={ai.openrouter_sort}
+            on:change={(event) =>
+              save({
+                openrouter_sort: (event.detail.currentTarget as HTMLSelectElement)
+                  .value as AiConfig['openrouter_sort'],
+              })}
+          >
+            <option value="">OpenRouter default</option>
+            <option value="price">Price</option>
+            <option value="throughput">Throughput</option>
+            <option value="latency">Latency</option>
+          </Select>
+        </div>
+        <div class="inline-row">
+          <label for="or-reasoning">Reasoning:</label>
+          <Select
+            unstyled
+            id="or-reasoning"
+            class="select wide"
+            value={ai.openrouter_reasoning}
+            on:change={(event) =>
+              save({
+                openrouter_reasoning: (event.detail.currentTarget as HTMLSelectElement)
+                  .value as AiConfig['openrouter_reasoning'],
+              })}
+          >
+            <option value="none">None (fastest, cheapest)</option>
+            <option value="minimal">Minimal</option>
+            <option value="low">Low</option>
+            <option value="default">Model default</option>
+          </Select>
+        </div>
+        <div class="inline-row">
+          <label for="or-order">Preferred providers:</label>
+          <input
+            id="or-order"
+            class="select wide"
+            placeholder="e.g. google-vertex, amazon-bedrock"
+            value={ai.openrouter_order}
+            on:change={(event) => save({ openrouter_order: event.currentTarget.value.trim() })}
+          />
+        </div>
+        <div class="inline-row">
+          <label for="or-only">Only these:</label>
+          <input
+            id="or-only"
+            class="select wide"
+            placeholder="empty allows all"
+            value={ai.openrouter_only}
+            on:change={(event) => save({ openrouter_only: event.currentTarget.value.trim() })}
+          />
+        </div>
+        <div class="inline-row">
+          <label for="or-ignore">Never these:</label>
+          <input
+            id="or-ignore"
+            class="select wide"
+            value={ai.openrouter_ignore}
+            on:change={(event) => save({ openrouter_ignore: event.currentTarget.value.trim() })}
+          />
+        </div>
+        <p class="section-copy">
+          Extra request JSON, merged into every request (for example
+          {'{"provider": {"max_price": {"completion": 1}}}'}):
+        </p>
+        <textarea
+          class="select wide"
+          rows={3}
+          value={ai.openrouter_extra_json}
+          on:change={(event) => {
+            const raw = event.currentTarget.value;
+            if (!validJson(raw)) {
+              extraError = 'Not saved: this must be a JSON object.';
+              return;
+            }
+            extraError = '';
+            save({ openrouter_extra_json: raw });
+          }}
+        ></textarea>
+        {#if extraError}<p class="result-summary">{extraError}</p>{/if}
+      {/if}
       {#if testResult}<p class="result-summary">{testResult}</p>{/if}
     </div>
 

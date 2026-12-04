@@ -45,18 +45,6 @@ Suggest:
 
 
 
-Lint:    Spelling (63 priority)
-Message: |
-      87 | Are you eating by Rabbi Fischer? (at the house of)
-      88 | By Chabad, it's different. (with, among)
-         |    ^~~~~~ Did you mean to spell `Chabad` this way?
-Suggest:
-  - Replace with: “Cabal”
-  - Replace with: “Chad”
-  - Replace with: “Charade”
-
-
-
 Lint:    Capitalization (31 priority)
 Message: |
      100 | a by path; a by room (Out of the way, off to one side.)
@@ -153,16 +141,6 @@ Suggest:
 
 Lint:    Spelling (63 priority)
 Message: |
-     280 | Welcome to the historic town of Harwich.
-         |                                 ^~~~~~~ Did you mean to spell `Harwich` this way?
-Suggest:
-  - Replace with: “Norwich”
-  - Replace with: “Warwick”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
      284 | This behaviour is typical of teenagers.
          |      ^~~~~~~~~ Did you mean to spell `behaviour` this way?
 Suggest:
@@ -188,17 +166,6 @@ Suggest:
   - Replace with: “programmed”
   - Replace with: “programmer”
   - Replace with: “programmes”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-     310 | Ponsonby-Smythe hit a thumping on drive.
-         | ^~~~~~~~ Did you mean to spell `Ponsonby` this way?
-Suggest:
-  - Replace with: “Poison's”
-  - Replace with: “Poison”
-  - Replace with: “Poisoned”
 
 
 
@@ -284,15 +251,6 @@ Message: |
          | ^~ This sentence does not start with a capital letter
 Suggest:
   - Replace with: “To”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-     358 | Smith scored again on twelve minutes, doubling Mudchester Rovers' lead.
-         |                                                ^~~~~~~~~~ Did you mean `Manchester`?
-Suggest:
-  - Replace with: “Manchester”
 
 
 

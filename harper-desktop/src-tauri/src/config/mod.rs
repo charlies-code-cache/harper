@@ -1,7 +1,7 @@
 mod error;
 mod integration;
 
-use crate::{PlatformBroker, ai::AiConfig, os_broker::OsBroker};
+use crate::{PlatformBroker, ai::AiConfig, obsidian_sync::ObsidianSyncConfig, os_broker::OsBroker};
 pub use error::Error;
 use harper_core::{
     Dialect, IgnoredLints,
@@ -31,6 +31,10 @@ pub struct Config {
     pub highlighter_service_enabled: bool,
     /// Harper Plus AI settings.
     pub ai: AiConfig,
+    /// Harper Plus: two-way settings sync with the Obsidian plugin.
+    pub obsidian_sync: ObsidianSyncConfig,
+    /// Harper Plus: serve settings to the browser extension on localhost.
+    pub browser_sync: bool,
 }
 
 impl Config {
@@ -49,6 +53,8 @@ impl Config {
             last_update_check: None,
             highlighter_service_enabled: true,
             ai: AiConfig::default(),
+            obsidian_sync: ObsidianSyncConfig::default(),
+            browser_sync: true,
         }
     }
 
@@ -174,8 +180,17 @@ impl Config {
             .with_lint_config(self.lint_config.clone())
     }
 
+    /// Tests get a private folder so they never overwrite the user's real settings
+    /// (the communication tests save through the server handlers).
     #[allow(dead_code)]
-    fn folder_path() -> Option<PathBuf> {
+    pub(crate) fn folder_path() -> Option<PathBuf> {
+        #[cfg(test)]
+        return Some(
+            std::env::temp_dir()
+                .join(format!("harper-desktop-tests-{}", std::process::id()))
+                .join("harper-desktop"),
+        );
+        #[cfg(not(test))]
         dirs::config_dir().map(|path| path.join("harper-desktop"))
     }
 
@@ -203,6 +218,8 @@ impl Config {
             "last_update_check": self.last_update_check,
             "highlighter_service_enabled": self.highlighter_service_enabled,
             "ai": &self.ai,
+            "obsidian_sync": &self.obsidian_sync,
+            "browser_sync": self.browser_sync,
         }))
     }
 
@@ -237,6 +254,8 @@ impl Config {
             )?
             .unwrap_or(true),
             ai: deserialize_optional_field(object, "ai")?.unwrap_or_default(),
+            obsidian_sync: deserialize_optional_field(object, "obsidian_sync")?.unwrap_or_default(),
+            browser_sync: deserialize_optional_field(object, "browser_sync")?.unwrap_or(true),
         })
     }
 }

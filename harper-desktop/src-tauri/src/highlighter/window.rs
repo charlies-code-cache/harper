@@ -109,7 +109,10 @@ impl Window {
     pub fn handle_event(&mut self, event: &WindowEvent) {
         let response = self.egui_state.on_window_event(&self.inner, event);
 
-        if response.repaint {
+        // egui reports `repaint` for the redraw event itself; honoring it there re-queued a redraw
+        // after every frame and kept the GPU rendering at display rate forever (Harper Plus
+        // battery fix). The window manager requests redraws when something actually changes.
+        if response.repaint && !matches!(event, WindowEvent::RedrawRequested) {
             self.inner.request_redraw();
         }
 

@@ -26,6 +26,8 @@ export function makeExtensionCSP(isDev: boolean): string {
 	}
 
 	connectSrc.push('https://writewithharper.com');
+	// Harper Plus: local Ollama and OpenRouter.
+	connectSrc.push('http://localhost:*', 'http://127.0.0.1:*', 'https://openrouter.ai');
 
 	// Assemble the semicolon-delimited CSP
 	return `${[
@@ -38,8 +40,8 @@ export function makeExtensionCSP(isDev: boolean): string {
 }
 
 export default defineManifest({
-	name: `Private Grammar & Spell Checker - Harper${isDev ? ' ➡️ Dev' : ''}`,
-	description: packageData.description,
+	name: `Harper Plus${isDev ? ' ➡️ Dev' : ''}`,
+	description: 'Harper grammar checking plus local AI rewrites, clarity and word-choice checks (Ollama).',
 	version: packageData.version,
 	manifest_version: 3,
 	action: {
@@ -48,7 +50,7 @@ export default defineManifest({
 	options_page: 'options.html',
 	browser_specific_settings: {
 		gecko: {
-			id: 'harper@writewithharper.com',
+			id: 'harper-plus@charlies-code-cache.github.io',
 			strict_min_version: '146.0',
 		},
 	},
@@ -90,9 +92,18 @@ export default defineManifest({
 	icons: {
 		'512': 'logo.png',
 	},
-	permissions: ['storage', 'tabs'],
+	// Harper Plus: Firefox strips the extension Origin from Ollama calls (see background/ai.ts).
+	permissions:
+		process.env.TARGET_BROWSER === 'firefox'
+			? ['storage', 'tabs', 'alarms', 'webRequest', 'webRequestBlocking']
+			: ['storage', 'tabs', 'alarms'],
 	content_security_policy: {
 		extension_pages: makeExtensionCSP(isDev),
 	},
-	host_permissions: ['https://writewithharper.com/*'],
+	host_permissions: [
+		'https://writewithharper.com/*',
+		'http://localhost/*',
+		'http://127.0.0.1/*',
+		'https://openrouter.ai/*',
+	],
 });

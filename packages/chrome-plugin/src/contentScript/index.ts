@@ -8,6 +8,7 @@ import {
 } from 'lint-framework';
 import isSubstack from '../isSubstack';
 import isWordPress from '../isWordPress';
+import { aiRewriteSection, disableAiRule, ignoreAiFinding, withAiLints } from '../ai/contentAi';
 import ProtocolClient from '../ProtocolClient';
 import { createGoogleDocsBridgeSync, isGoogleDocsPage } from './googleDocs';
 
@@ -16,9 +17,11 @@ if (isWordPress() || isSubstack()) {
 }
 
 const fw = new LintFramework(
-	(text, domain, options) => ProtocolClient.lint(text, domain, options),
+	withAiLints((text, domain, options) => ProtocolClient.lint(text, domain, options)),
 	{
-		ignoreLint: (hash) => ProtocolClient.ignoreHash(hash),
+		ignoreLint: async (hash) => {
+			if (!(await ignoreAiFinding(hash))) await ProtocolClient.ignoreHash(hash);
+		},
 		getActivationKey: () => ProtocolClient.getActivationKey(),
 		getHotkey: () => ProtocolClient.getHotkey(),
 		getDelay: () => ProtocolClient.getDelay(),
@@ -31,9 +34,12 @@ const fw = new LintFramework(
 				'',
 			),
 		setRuleEnabled: async (ruleId, enabled) => {
-			await ProtocolClient.setRuleEnabled(ruleId, enabled);
+			if (enabled || !(await disableAiRule(ruleId))) {
+				await ProtocolClient.setRuleEnabled(ruleId, enabled);
+			}
 			fw.update();
 		},
+		aiRewrites: aiRewriteSection,
 	},
 );
 

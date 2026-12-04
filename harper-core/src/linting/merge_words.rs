@@ -44,6 +44,14 @@ impl Linter for MergeWords {
                 continue;
             }
 
+            // A capitalized second word is a name or initial ("in K's", "for Joi"), never the
+            // tail of a lowercase compound.
+            if b_chars.first().is_some_and(|c| c.is_uppercase())
+                && a_chars.first().is_some_and(|c| c.is_lowercase())
+            {
+                continue;
+            }
+
             // Not super helpful in this case, so we skip it
             if matches!(a_chars, ['a']) || matches!(b_chars, ['a']) {
                 continue;
@@ -96,6 +104,15 @@ mod tests {
     use crate::linting::tests::{assert_lint_count, assert_suggestion_result};
 
     use super::MergeWords;
+
+    #[test]
+    fn skips_initial_possessive() {
+        assert_lint_count(
+            "This is seen in K's relationship, and it ends for K's sake.",
+            MergeWords::default(),
+            0,
+        );
+    }
 
     #[test]
     fn clean() {

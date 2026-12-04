@@ -1,4 +1,4 @@
-55100
+55103
 
 # Start of original dictionary import
 # combined with dialect spelling dictionary import.
@@ -14862,6 +14862,8 @@ biochemistry/~Nmg
 biodegradability/Nmg
 biodegrade/VdSGB
 biodiversity/~Nmg
+bioengineered/J
+bioengineering/~Nmg
 bioethics/~Nmg
 biofeedback/Nmg
 biofilm/NgS
@@ -31602,6 +31604,7 @@ kettle/~NSgV
 kettledrum/NSg
 key/~NSgJVGd
 key binding/NgS
+key point/NgS
 keyboard/~NSgVGd>Z
 keyboarder/Ng
 keyboardist/~NSg

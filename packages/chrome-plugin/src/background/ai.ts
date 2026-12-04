@@ -1,0 +1,144 @@
+import AiEngine, { type HttpTransport } from '@hp-ai/AiEngine';
+import { activeModel, type AiSettings, withAiDefaults } from '@hp-ai/settings';
+import { AI_SETTINGS_KEY, type AiRequest, type AiResponse, isAiRequest } from '../ai/protocol';
+
+export { isAiRequest };
+
+let settings: AiSettings = withAiDefaults(null);
+
+const settingsReady = chrome.storage.local
+	.get(AI_SETTINGS_KEY)
+	.then((stored) => {
+		settings = withAiDefaults(stored[AI_SETTINGS_KEY]);
+	})
+	.catch((e) => console.error('Harper Plus: could not load AI settings', e));
+
+chrome.storage.onChanged.addListener((changes, area) => {
+	if (area !== 'local' || !(AI_SETTINGS_KEY in changes)) return;
+	settings = withAiDefaults(changes[AI_SETTINGS_KEY].newValue);
+});
+
+async function saveSettings(patch: Partial<AiSettings>) {
+	settings = withAiDefaults({ ...settings, ...patch });
+	await chrome.storage.local.set({ [AI_SETTINGS_KEY]: settings });
+}
+
+const http: HttpTransport = async ({ url, method, body, headers }) => {
+	const res = await fetch(url, {
+		method,
+		body,
+		headers: body ? { 'Content-Type': 'application/json', ...headers } : headers,
+	});
+	let json: unknown = null;
+	try {
+		json = await res.json();
+	} catch {
+		// Non-JSON error bodies are reported by status code.
+	}
+	return { status: res.status, json };
+};
+
+const engine = new AiEngine(http, () => settings);
+
+/**
+ * Ollama answers 403 to any request carrying a browser-extension Origin (it only allows
+ * localhost, app://, file:// and similar). Firefox still has blocking webRequest in MV3, so drop
+ * the Origin header from this extension's own calls to local servers. Nothing else is touched.
+ */
+const webRequest = (globalThis as any).browser?.webRequest;
+webRequest?.onBeforeSendHeaders?.addListener(
+	(details: { originUrl?: string; requestHeaders?: { name: string }[] }) => {
+		const ours = details.originUrl?.startsWith(chrome.runtime.getURL(''));
+		if (!ours) return {};
+		return {
+			requestHeaders: details.requestHeaders?.filter((h) => h.name.toLowerCase() !== 'origin'),
+		};
+	},
+	{ urls: ['http://localhost/*', 'http://127.0.0.1/*'] },
+	['blocking', 'requestHeaders'],
+);
+
+/** Handles every `ai*` message. `domainAllowed` applies Harper's per-site switch to AI work too. */
+export async function handleAiRequest(
+	req: AiRequest,
+	domainAllowed: (domain: string) => Promise<boolean>,
+): Promise<AiResponse> {
+	await settingsReady;
+	switch (req.kind) {
+		case 'aiScan': {
+			if (!settings.enabled || !(await domainAllowed(req.domain))) {
+				return { kind: 'aiScan', findings: [] };
+			}
+			// Content scripts poll; results queued here show up on a later call.
+			const findings = engine.scan(req.text, () => {}).map(({ paragraph: _p, ...f }) => f);
+			return { kind: 'aiScan', findings };
+		}
+		case 'aiRewrites': {
+			if (!settings.enabled || !settings.rewrites || !(await domainAllowed(req.domain))) {
+				return { kind: 'aiRewrites', status: { state: 'error', message: 'AI rewrites are off' } };
+			}
+			if (req.priority === 'prefetch' && !engine.backgroundAllowed()) {
+				return { kind: 'aiRewrites', status: { state: 'pending' } };
+			}
+			const { status } = engine.requestRewrites(
+				req.target,
+				req.context,
+				{ kind: 'fix', problem: req.problem },
+				req.priority,
+			);
+			return { kind: 'aiRewrites', status };
+		}
+		case 'aiIgnore':
+			if (!settings.ignored.includes(req.id)) {
+				await saveSettings({ ignored: [...settings.ignored, req.id] });
+			}
+			return { kind: 'unit' };
+		case 'aiClearIgnored':
+			await saveSettings({ ignored: [] });
+			return { kind: 'unit' };
+		case 'aiListModels':
+			try {
+				const names = await engine.listModels(req.url);
+				return { kind: 'aiModels', models: names.map((n) => ({ id: n, label: n })) };
+			} catch (e) {
+				return { kind: 'aiModels', models: [], error: describe(e) };
+			}
+		case 'aiListOpenRouterModels':
+			try {
+				return { kind: 'aiModels', models: await engine.listOpenRouterModels() };
+			} catch (e) {
+				return { kind: 'aiModels', models: [], error: describe(e) };
+			}
+		case 'aiTest':
+			return testConnection();
+	}
+}
+
+async function testConnection(): Promise<AiResponse> {
+	try {
+		if (settings.provider === 'openrouter') {
+			if (!settings.openrouterApiKey.trim()) {
+				return { kind: 'aiTest', ok: false, message: 'Add an OpenRouter API key first.' };
+			}
+			return { kind: 'aiTest', ok: true, message: `Using ${activeModel(settings)}.` };
+		}
+		const models = await engine.listModels();
+		const ok = models.includes(settings.model);
+		return {
+			kind: 'aiTest',
+			ok,
+			message: ok
+				? `Ollama is up and ${settings.model} is installed.`
+				: `Ollama is up, but ${settings.model} is not installed (have: ${models.join(', ') || 'none'}).`,
+		};
+	} catch (e) {
+		return { kind: 'aiTest', ok: false, message: describe(e) };
+	}
+}
+
+function describe(e: unknown): string {
+	const msg = e instanceof Error ? e.message : String(e);
+	return /NetworkError|Failed to fetch/i.test(msg)
+		? `Cannot reach ${settings.provider === 'openrouter' ? 'OpenRouter' : settings.ollamaUrl}`
+		: msg;
+}

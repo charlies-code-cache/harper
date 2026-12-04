@@ -17,6 +17,33 @@ impl<T: Dictionary> SentenceCapitalization<T> {
     }
 }
 
+/// True when `sentence` ends with an abbreviation whose period rarely ends a sentence.
+fn ends_with_abbreviation(sentence: &[Token], source: &[char]) -> bool {
+    const ABBREVIATIONS: &[&str] = &[
+        "corp", "inc", "co", "ltd", "dr", "mr", "mrs", "ms", "prof", "st", "vs", "etc", "jr", "sr",
+        "dept", "approx", "cf", "al",
+    ];
+    let mut toks = sentence.iter().rev().skip_while(|t| t.kind.is_whitespace());
+    let Some(last) = toks.next() else {
+        return false;
+    };
+    if !last.kind.is_period() {
+        return false;
+    }
+    let Some(word) = toks.next() else {
+        return false;
+    };
+    if !word.kind.is_word() {
+        return false;
+    }
+    let text: String = word
+        .get_ch(source)
+        .iter()
+        .collect::<String>()
+        .to_lowercase();
+    ABBREVIATIONS.contains(&text.as_str())
+}
+
 impl<T: Dictionary> Linter for SentenceCapitalization<T> {
     /// A linter that checks to make sure the first word of each sentence is
     /// capitalized.
@@ -37,7 +64,16 @@ impl<T: Dictionary> Linter for SentenceCapitalization<T> {
                 }
             }
 
+            let mut previous: Option<&[Token]> = None;
             'sentence: for sentence in paragraph.iter_sentences() {
+                let after_abbreviation =
+                    previous.is_some_and(|p| ends_with_abbreviation(p, document.get_source()));
+                previous = Some(sentence);
+                // "Wallace Corp. as two institutions" is one sentence, not two.
+                if after_abbreviation {
+                    continue;
+                }
+
                 if !is_full_sentence(sentence) {
                     continue;
                 }
@@ -122,6 +158,15 @@ mod tests {
     use super::super::tests::assert_lint_count;
     use super::SentenceCapitalization;
     use crate::spell::FstDictionary;
+
+    #[test]
+    fn allows_lowercase_after_corp() {
+        assert_lint_count(
+            "Green reads the police and Wallace Corp. as two institutions racing to find the child.",
+            SentenceCapitalization::new(FstDictionary::curated()),
+            0,
+        );
+    }
 
     #[test]
     fn catches_basic() {

@@ -1,11 +1,11 @@
 import type { Extension, StateField } from '@codemirror/state';
-import type { EditorView } from '@codemirror/view';
+import { EditorView } from '@codemirror/view';
 import type { Lint, LintConfig, Linter, StructuredLintConfig, Suggestion } from 'harper.js';
 import { type Dialect, LocalLinter, SuggestionKind, WorkerLinter } from 'harper.js';
 import { slimBinaryInlined } from 'harper.js/slimBinaryInlined';
 import { minimatch } from 'minimatch';
 import type { MarkdownFileInfo } from 'obsidian';
-import AiEngine, { type Finding, type HttpTransport } from './ai/AiEngine';
+import AiEngine, { type Finding, findingGoal, type HttpTransport } from './ai/AiEngine';
 import {
 	applyToView,
 	goalHeading,
@@ -16,10 +16,11 @@ import {
 } from './ai/aiUi';
 import { showActiveHighlight } from './lint';
 import { findingLabel, type FindingType, type RewriteGoal } from './ai/prompts';
-import { type AiSettings, withAiDefaults } from './ai/settings';
-import { lineAround, sentenceAround } from './ai/text';
+import { type AiSettings, activeModel, openRouterIdentity, withAiDefaults } from './ai/settings';
+import { isFinishedSentence, lineAround, type Range, sentenceAround, wordAt } from './ai/text';
 import { type Action, aiRefreshEffect, type Diagnostic, linter } from './lint';
 import { lintKindClass } from './lintKindColor';
+import { obsidianTagRanges } from './textUtils';
 
 export type Settings = {
 	ignoredLints?: string;
@@ -53,6 +54,7 @@ const SPELLING_KINDS = new Set(['Spelling', 'Typo', 'Eggcorn', 'Malapropism']);
 
 /** Maps AI finding types onto Harper lint kinds so they share Harper's colors. */
 const FINDING_KIND: Record<FindingType, string> = {
+	grammar: 'Grammar',
 	clarity: 'Readability',
 	conciseness: 'Redundancy',
 	word_choice: 'WordChoice',
@@ -63,6 +65,18 @@ const FINDING_KIND: Record<FindingType, string> = {
 export const AI_SOURCE = 'HarperPlusAI';
 
 const DEFAULT_DELAY = -1;
+
+/** How long after the last keystroke the word at the caret still counts as being typed. */
+const TYPING_PAUSE_MS = 3000;
+
+/** What the last lint run held back because the author was still writing there. */
+type WritingState = {
+	/** The word being typed; its lints wait until the caret leaves it or typing pauses. */
+	word: Range | null;
+	/** The caret's line, when its last sentence was unfinished and the AI scan waits on it. */
+	line: Range | null;
+	timer: ReturnType<typeof setTimeout> | null;
+};
 
 /** The centralized state for the entire Obsidian plugin.
  * Since it also contains most business logic, for testing purpose it should not interact with Obsidian directly.*/
@@ -78,6 +92,8 @@ export default class State {
 	private useWebStyleLints = false;
 	private aiSettings: AiSettings = withAiDefaults(null);
 	private ai: AiEngine | null = null;
+	private lastEdit = new WeakMap<EditorView, number>();
+	private writing = new WeakMap<EditorView, WritingState>();
 
 	/** The CodeMirror extension objects that should be inserted by the host. */
 	private editorExtensions: Extension[];
@@ -173,7 +189,8 @@ export default class State {
 		this.useWebStyleLints = settings.useWebStyleLints ?? false;
 		const nextAi = withAiDefaults(settings.ai);
 		if (
-			nextAi.model !== this.aiSettings.model ||
+			activeModel(nextAi) !== activeModel(this.aiSettings) ||
+			openRouterIdentity(nextAi) !== openRouterIdentity(this.aiSettings) ||
 			nextAi.ollamaUrl !== this.aiSettings.ollamaUrl ||
 			nextAi.rewriteCount !== this.aiSettings.rewriteCount ||
 			nextAi.styleNote !== this.aiSettings.styleNote ||
@@ -195,6 +212,56 @@ export default class State {
 
 	/** Construct the linter plugin that actually shows the errors. */
 	private constructEditorLinter(): Extension {
+		const trackEdits = EditorView.updateListener.of((update) => {
+			if (update.docChanged) this.lastEdit.set(update.view, Date.now());
+		});
+		return [trackEdits, this.constructLinter()];
+	}
+
+	/**
+	 * Where the author is writing right now: the word at the caret while they are still typing it,
+	 * and the caret position for holding back AI scans of an unfinished sentence.
+	 */
+	private writingAt(view: EditorView, text: string): { word: Range | null; caret: number | null } {
+		const sel = view.state.selection.main;
+		if (!sel.empty || !view.hasFocus) return { word: null, caret: null };
+		const typedAt = this.lastEdit.get(view) ?? 0;
+		const typing = Date.now() - typedAt < TYPING_PAUSE_MS;
+		return { word: typing ? wordAt(text, sel.head) : null, caret: sel.head };
+	}
+
+	/** Re-lints when the caret leaves what the last run held back, or once typing pauses. */
+	private rememberWriting(
+		view: EditorView,
+		text: string,
+		word: Range | null,
+		caret: number | null,
+	) {
+		const prev = this.writing.get(view);
+		if (prev?.timer) clearTimeout(prev.timer);
+		let line: Range | null = null;
+		if (caret != null && this.aiReady()) {
+			const l = lineAround(text, caret);
+			if (!isFinishedSentence(text.slice(l.from, l.to))) line = l;
+		}
+		let timer: ReturnType<typeof setTimeout> | null = null;
+		if (word != null) {
+			const left = TYPING_PAUSE_MS - (Date.now() - (this.lastEdit.get(view) ?? 0));
+			timer = setTimeout(() => this.refreshView(view), Math.max(left, 0) + 50);
+		}
+		this.writing.set(view, { word, line, timer });
+	}
+
+	/** True when a selection change moved the caret out of something the last lint run held back. */
+	private caretLeftWriting(view: EditorView): boolean {
+		const w = this.writing.get(view);
+		if (w == null) return false;
+		const head = view.state.selection.main.head;
+		const outside = (r: Range | null) => r != null && (head < r.from || head > r.to);
+		return outside(w.word) || outside(w.line);
+	}
+
+	private constructLinter(): Extension {
 		return linter(
 			async (view) => {
 				const ignoredGlobs = this.ignoredGlobs ?? [];
@@ -216,133 +283,147 @@ export default class State {
 				const text = view.state.doc.sliceString(-1);
 				const lints = await this.harper.organizedLints(text, { regex_mask: this.regexMask });
 
+				// The selection may have moved while Harper was linting; read the caret now.
+				const { word, caret } = this.writingAt(view, text);
+				this.rememberWriting(view, text, word, caret);
+				const notTyping = (from: number, to: number) =>
+					word == null || to < word.from || from > word.to;
+
+				const tags = obsidianTagRanges(text);
 				const harperDiagnostics = Object.entries(lints).flatMap(([linterName, lints]) =>
-					lints.map((lint) => {
-						const span = lint.span();
+					lints
+						.filter((lint) => {
+							const { start, end } = lint.span();
+							return !tags.some((t) => start < t.to && end > t.from) && notTyping(start, end);
+						})
+						.map((lint) => {
+							const span = lint.span();
 
-						const problem = lint.get_problem_text();
-						const actions: Action[] = lint.suggestions().map((sug): Action => {
-							return {
-								preview: {
-									before: problem,
-									after:
-										sug.kind() === SuggestionKind.Remove
-											? ''
-											: sug.kind() === SuggestionKind.Replace
-												? sug.get_replacement_text()
-												: problem + sug.get_replacement_text(),
-								},
-								kind: 'suggestion' as const,
-								name:
-									sug.kind() == SuggestionKind.Replace
-										? sug.get_replacement_text()
-										: suggestionToLabel(sug),
-								title: suggestionToLabel(sug),
-								apply: (view, from, to) => {
-									if (sug.kind() === SuggestionKind.Remove) {
-										view.dispatch({
-											changes: {
-												from,
-												to,
-												insert: '',
-											},
-											selection: {
-												anchor: from,
-											},
-										});
-									} else if (sug.kind() === SuggestionKind.Replace) {
-										const replacement = sug.get_replacement_text();
-										view.dispatch({
-											changes: {
-												from,
-												to,
-												insert: replacement,
-											},
-											selection: {
-												anchor: from + replacement.length,
-											},
-										});
-									} else if (sug.kind() === SuggestionKind.InsertAfter) {
-										const replacement = sug.get_replacement_text();
-										view.dispatch({
-											changes: {
-												from: to,
-												to,
-												insert: replacement,
-											},
-											selection: {
-												anchor: to + replacement.length,
-											},
-										});
-									}
-								},
-							};
-						});
-
-						if (lint.lint_kind() === 'Spelling') {
-							const word = lint.get_problem_text();
-
-							actions.push({
-								kind: 'dictionary',
-								name: '📖',
-								title: `Add “${word}” to your dictionary`,
-								apply: (view, _from, to) => {
-									view.dispatch({
-										selection: {
-											anchor: to,
-										},
-									});
-									this.harper.importWords([word]);
-									this.reinitialize();
-								},
+							const problem = lint.get_problem_text();
+							const actions: Action[] = lint.suggestions().map((sug): Action => {
+								return {
+									preview: {
+										before: problem,
+										after:
+											sug.kind() === SuggestionKind.Remove
+												? ''
+												: sug.kind() === SuggestionKind.Replace
+													? sug.get_replacement_text()
+													: problem + sug.get_replacement_text(),
+									},
+									kind: 'suggestion' as const,
+									name:
+										sug.kind() == SuggestionKind.Replace
+											? sug.get_replacement_text()
+											: suggestionToLabel(sug),
+									title: suggestionToLabel(sug),
+									apply: (view, from, to) => {
+										if (sug.kind() === SuggestionKind.Remove) {
+											view.dispatch({
+												changes: {
+													from,
+													to,
+													insert: '',
+												},
+												selection: {
+													anchor: from,
+												},
+											});
+										} else if (sug.kind() === SuggestionKind.Replace) {
+											const replacement = sug.get_replacement_text();
+											view.dispatch({
+												changes: {
+													from,
+													to,
+													insert: replacement,
+												},
+												selection: {
+													anchor: from + replacement.length,
+												},
+											});
+										} else if (sug.kind() === SuggestionKind.InsertAfter) {
+											const replacement = sug.get_replacement_text();
+											view.dispatch({
+												changes: {
+													from: to,
+													to,
+													insert: replacement,
+												},
+												selection: {
+													anchor: to + replacement.length,
+												},
+											});
+										}
+									},
+								};
 							});
-						}
 
-						return {
-							from: span.start,
-							to: span.end,
-							source: linterName,
-							severity: 'error',
-							markClass: `${lintKindClass(lint.lint_kind())} ${this.useWebStyleLints ? 'harper-web-style' : 'harper-squiggly-style'}`,
-							title: lint.lint_kind_pretty(),
-							message: lint.message(),
-							renderMessage: (_view) => {
-								const node = document.createElement('template');
-								node.innerHTML = lint.message_html();
-								return node.content;
-							},
-							ignore: async () => {
-								await this.ignoreLints(text, [lint]);
-							},
-							renderExtra: this.rewriteRendererForLint(
-								lint.lint_kind(),
-								lint.message(),
-								span.start,
-								span.end,
-								text,
-								lint.suggestions().length > 0,
-							),
-							disable: async () => {
-								const lintConfig = await this.harper.getLintConfig();
-								lintConfig[linterName] = false;
-								await this.harper.setLintConfig(lintConfig);
+							if (lint.lint_kind() === 'Spelling') {
+								const word = lint.get_problem_text();
 
-								await this.reinitialize();
-							},
+								actions.push({
+									kind: 'dictionary',
+									name: '📖',
+									title: `Add “${word}” to your dictionary`,
+									apply: (view, _from, to) => {
+										view.dispatch({
+											selection: {
+												anchor: to,
+											},
+										});
+										this.harper.importWords([word]);
+										this.reinitialize();
+									},
+								});
+							}
 
-							actions,
-						} as Diagnostic;
-					}),
+							return {
+								from: span.start,
+								to: span.end,
+								source: linterName,
+								severity: 'error',
+								markClass: `${lintKindClass(lint.lint_kind())} ${this.useWebStyleLints ? 'harper-web-style' : 'harper-squiggly-style'}`,
+								title: lint.lint_kind_pretty(),
+								message: lint.message(),
+								renderMessage: (_view) => {
+									const node = document.createElement('template');
+									node.innerHTML = lint.message_html();
+									return node.content;
+								},
+								ignore: async () => {
+									await this.ignoreLints(text, [lint]);
+								},
+								renderExtra: this.rewriteRendererForLint(
+									lint.lint_kind(),
+									lint.message(),
+									span.start,
+									span.end,
+									text,
+									lint.suggestions().length > 0,
+								),
+								disable: async () => {
+									const lintConfig = await this.harper.getLintConfig();
+									lintConfig[linterName] = false;
+									await this.harper.setLintConfig(lintConfig);
+
+									await this.reinitialize();
+								},
+
+								actions,
+							} as Diagnostic;
+						}),
 				);
 
-				return this.splitForDisplay(
-					view,
-					text,
-					harperDiagnostics.concat(this.aiDiagnostics(view, text)),
+				// An AI flag on words Harper already flags would only stack a second underline.
+				const aiDiagnostics = this.aiDiagnostics(view, text, caret, notTyping).filter(
+					(a) =>
+						!harperDiagnostics.some((h) => a.from < h.to && a.to > h.from && h.to - h.from < 60),
 				);
+				return this.splitForDisplay(view, text, harperDiagnostics.concat(aiDiagnostics));
 			},
 			{
 				delay: this.delay,
+				needsRefresh: (update) => update.selectionSet && this.caretLeftWriting(update.view),
 			},
 		);
 	}
@@ -371,10 +452,11 @@ export default class State {
 		const context = text.slice(line.from, line.to);
 		const goal: RewriteGoal = { kind: 'fix', problem: message };
 
-		if (s.timing === 'prefetch') {
+		if (s.timing === 'prefetch' && ai.backgroundAllowed()) {
 			ai.requestRewrites(target, context, goal, 'prefetch');
 		}
-		const render = (focus: { from: number; to: number } | null): Diagnostic['renderExtra'] =>
+		const render =
+			(focus: { from: number; to: number } | null): Diagnostic['renderExtra'] =>
 			(view, current) =>
 				renderRewriteSection({
 					...this.sectionOptions(view, ai, goal),
@@ -475,6 +557,11 @@ export default class State {
 					continue;
 				}
 				if (status?.state === 'pending') this.watchKey(view, key);
+				if (status?.state === 'ready' && target.render) {
+					// A whole-sentence rewrite changes the whole sentence, so all of it is underlined.
+					out.push({ ...d, from: target.from, to: target.from + target.text.length, group });
+					continue;
+				}
 			}
 			if (!isLong) {
 				out.push(d);
@@ -498,7 +585,6 @@ export default class State {
 		});
 	}
 
-
 	/** Re-lints a view, waiting while a suggestion card is open because re-linting closes it. */
 	private refreshView(view: EditorView) {
 		if (view.dom.querySelector('.cm-tooltip-lint') != null) {
@@ -513,7 +599,12 @@ export default class State {
 	}
 
 	/** Turns cached AI scan findings into diagnostics and queues scans for settled paragraphs. */
-	private aiDiagnostics(view: EditorView, text: string): Diagnostic[] {
+	private aiDiagnostics(
+		view: EditorView,
+		text: string,
+		caret: number | null,
+		show: (from: number, to: number) => boolean,
+	): Diagnostic[] {
 		const ai = this.ai;
 		if (ai == null || !this.aiReady()) return [];
 		const refresh = () => {
@@ -528,16 +619,17 @@ export default class State {
 				// The view was destroyed.
 			}
 		};
-		const findings = ai.scan(text, refresh);
+		const findings = ai.scan(text, refresh, caret).filter((f) => show(f.from, f.to));
 		return findings.map((f) => this.findingToDiagnostic(f, ai));
 	}
 
 	private findingToDiagnostic(f: Finding, ai: AiEngine): Diagnostic {
-		const goal: RewriteGoal = { kind: 'finding', findingType: f.type, reason: f.reason };
-		if (this.aiSettings.timing === 'prefetch') {
+		const goal = findingGoal(f);
+		if (this.aiSettings.timing === 'prefetch' && ai.backgroundAllowed()) {
 			ai.requestRewrites(f.quote, f.paragraph, goal, 'prefetch');
 		}
-		const render = (focus: { from: number; to: number } | null): Diagnostic['renderExtra'] =>
+		const render =
+			(focus: { from: number; to: number } | null): Diagnostic['renderExtra'] =>
 			(view, current) =>
 				renderRewriteSection({
 					...this.sectionOptions(view, ai, goal),
@@ -554,7 +646,8 @@ export default class State {
 			severity: 'info',
 			markClass: `${lintKindClass(FINDING_KIND[f.type])} harper-plus-ai-range ${this.useWebStyleLints ? 'harper-web-style' : 'harper-squiggly-style'}`,
 			title: goalHeading(goal),
-			message: f.reason.length > 0 ? f.reason : `Possible ${findingLabel(f.type).toLowerCase()} issue.`,
+			message:
+				f.reason.length > 0 ? f.reason : `Possible ${findingLabel(f.type).toLowerCase()} issue.`,
 			actions: [],
 			ignore: async () => {
 				await this.setAiSettings({ ignored: [...this.aiSettings.ignored, f.id] });
@@ -744,7 +837,18 @@ function resolveTarget(
 	const line = lineAround(doc, range.from);
 	const idx = doc.slice(line.from, line.to).indexOf(target);
 	if (idx < 0) return null;
-	return { from: line.from + idx, to: line.from + idx + target.length, text: target, context };
+	const from = line.from + idx;
+	const to = from + target.length;
+	// The rest of the sentence around a short flag, so the card can show the edit in context.
+	const around = sentenceAround(doc, from, to);
+	return {
+		from,
+		to,
+		text: target,
+		context,
+		lead: doc.slice(Math.min(around.from, from), from),
+		trail: doc.slice(to, Math.max(around.to, to)),
+	};
 }
 
 /** A short underline on the first few words of a long flag, used until its rewrite is known. */

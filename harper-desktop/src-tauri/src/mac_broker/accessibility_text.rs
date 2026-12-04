@@ -10,10 +10,7 @@ use accessibility_sys::{
 use core::{ffi::c_void, mem::MaybeUninit};
 use core_foundation::base::{CFRange, CFType, TCFType};
 use core_foundation::string::CFString;
-use harper_core::{
-    Span,
-    linting::Suggestion,
-};
+use harper_core::{Span, linting::Suggestion};
 use objc2_foundation::NSRect;
 use std::{
     cell::{Cell, RefCell},

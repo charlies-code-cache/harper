@@ -4,6 +4,7 @@ import { Button } from 'components';
 import Fa from 'svelte-fa';
 import generateGreeting from '../generateGreeting';
 import ProtocolClient from '../ProtocolClient';
+import SiteAccessBanner from '../SiteAccessBanner.svelte';
 
 let { onReviewDomain }: { onReviewDomain: (works: boolean, domain: string) => void } = $props();
 
@@ -92,6 +93,7 @@ function daysSince(date: Date): number {
 </script>
 
 <main class="flex h-full flex-col justify-between">
+    <div class="px-3 pt-3 empty:hidden"><SiteAccessBanner compact /></div>
     {#if loaded}
         <section
             class="flex flex-1 flex-col items-center justify-center px-5 py-6 transition-colors"

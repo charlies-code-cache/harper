@@ -18,7 +18,20 @@ use super::window::Window;
 use crate::os_broker::{LintText, OsBroker};
 use crate::rect::ActionableLint;
 
-const CONFIG_POLL_INTERVAL: Duration = Duration::from_secs(1);
+const CONFIG_POLL_INTERVAL: Duration = Duration::from_secs(2);
+
+// Harper Plus battery fix: upstream spun the event loop continuously (`ControlFlow::Poll`), walking
+// the focused app's accessibility tree and redrawing every overlay window on every frame even when
+// nothing changed. Now the loop ticks at display rate only while something is moving (text, layout,
+// cursor, an open card) and backs off when the screen is still.
+/// Tick rate while highlights, the cursor, or an open card are changing.
+const ACTIVE_TICK: Duration = Duration::from_millis(16);
+/// Tick rate once nothing has changed for `ACTIVE_LINGER`.
+const IDLE_TICK: Duration = Duration::from_millis(200);
+/// Tick rate when the focused element has nothing to highlight (other apps, disabled apps).
+const EMPTY_TICK: Duration = Duration::from_millis(500);
+/// How long the fast rate is kept after the last change, so scrolling and typing stay smooth.
+const ACTIVE_LINGER: Duration = Duration::from_millis(1500);
 
 /// Owns the winit event loop and the overlay windows created for each monitor.
 ///
@@ -94,7 +107,7 @@ impl WindowManager {
             },
         );
 
-        // Run continuously without a read timer; VSync presentation provides backpressure.
+        // Ticks are scheduled from `about_to_wait`; see `ACTIVE_TICK`.
         self.event_loop.set_control_flow(ControlFlow::Poll);
         let result = self.event_loop.run_app(&mut app);
 
@@ -116,6 +129,11 @@ struct WindowManagerApp {
     hovered_lint: Option<usize>,
     cursor_hittest_enabled: bool,
     error: Option<Error>,
+    next_tick: Instant,
+    active_until: Instant,
+    lint_signature: u64,
+    has_lints: bool,
+    last_cursor: Option<egui::Pos2>,
 }
 
 impl WindowManagerApp {
@@ -142,20 +160,35 @@ impl WindowManagerApp {
             hovered_lint: None,
             cursor_hittest_enabled: false,
             error: None,
+            next_tick: Instant::now(),
+            active_until: Instant::now() + ACTIVE_LINGER,
+            lint_signature: 0,
+            has_lints: false,
+            last_cursor: None,
         }
     }
 
     /// Refreshes lint geometry from the OS broker inside the event loop so repaint requests happen on
     /// the same thread that owns the overlay windows.
-    fn read_rect_updates(&mut self) {
+    /// Returns whether anything visible changed, and only then repaints.
+    fn read_rect_updates(&mut self) -> bool {
         let lints = self.os_broker.get_boxes(self.lint_text.as_mut());
+        let mut changed = false;
         if let Some(lints) = lints {
+            let signature = lint_signature(&lints);
+            self.has_lints = !lints.is_empty();
+            changed = signature != self.lint_signature;
+            self.lint_signature = signature;
             self.render_state.set_lints(lints);
         }
 
-        for window in &self.windows {
-            window.request_redraw();
+        // An open card shows AI rewrites that arrive in the background, so keep painting it.
+        if changed || self.render_state.has_open_card() {
+            for window in &self.windows {
+                window.request_redraw();
+            }
         }
+        changed
     }
 
     fn refresh_config(&mut self) {
@@ -215,15 +248,41 @@ impl WindowManagerApp {
 impl ApplicationHandler for WindowManagerApp {
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         let now = Instant::now();
+        if now < self.next_tick {
+            event_loop.set_control_flow(ControlFlow::WaitUntil(self.next_tick));
+            return;
+        }
 
-        self.read_rect_updates();
+        let mut active = self.read_rect_updates();
 
         if now.duration_since(self.last_config_poll) >= CONFIG_POLL_INTERVAL {
             self.refresh_config();
             self.last_config_poll = now;
         }
 
+        let cursor = self.os_broker.cursor_position();
+        if cursor != self.last_cursor {
+            self.last_cursor = cursor;
+            // Only cursor motion near highlights needs the fast rate (hover and click-through).
+            active |= self.has_lints;
+        }
+        active |= self.render_state.has_open_card();
+
         self.update_cursor_hittest(event_loop);
+
+        let now = Instant::now();
+        if active {
+            self.active_until = now + ACTIVE_LINGER;
+        }
+        let tick = if now < self.active_until {
+            ACTIVE_TICK
+        } else if self.has_lints {
+            IDLE_TICK
+        } else {
+            EMPTY_TICK
+        };
+        self.next_tick = now + tick;
+        event_loop.set_control_flow(ControlFlow::WaitUntil(self.next_tick));
     }
 
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
@@ -283,8 +342,32 @@ impl ApplicationHandler for WindowManagerApp {
             self.select_hit_lint();
         }
 
+        // Input on the overlay (hover, clicks, scrolling a card) means the user is here: tick fast.
+        if !should_render {
+            self.active_until = Instant::now() + ACTIVE_LINGER;
+            self.next_tick = Instant::now();
+        }
+
         if matches!(&event, WindowEvent::CloseRequested) {
             event_loop.exit();
         }
     }
+}
+
+/// A cheap fingerprint of what the overlay would draw, used to skip repaints when nothing moved.
+fn lint_signature(lints: &[ActionableLint]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    lints.len().hash(&mut h);
+    for l in lints {
+        l.rect.x.to_bits().hash(&mut h);
+        l.rect.y.to_bits().hash(&mut h);
+        l.rect.width.to_bits().hash(&mut h);
+        l.rect.height.to_bits().hash(&mut h);
+        l.rule_name.hash(&mut h);
+        l.lint.span.start.hash(&mut h);
+        l.lint.span.end.hash(&mut h);
+        l.lint.message.hash(&mut h);
+    }
+    h.finish()
 }

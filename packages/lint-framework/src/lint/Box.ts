@@ -18,6 +18,8 @@ export type LintBox = Box & {
 	/** Optionally provided to improve highlight rendering performance. */
 	range?: Range;
 	applySuggestion: (sug: UnpackedSuggestion) => void | Promise<void>;
+	/** Harper Plus: replace an arbitrary span of the source (e.g. a whole sentence) with `text`. */
+	applyAt?: (span: { start: number; end: number }, text: string) => void | Promise<void>;
 };
 
 export type IgnorableLintBox = LintBox & {

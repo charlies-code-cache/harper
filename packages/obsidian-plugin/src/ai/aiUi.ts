@@ -1,7 +1,15 @@
 import type { EditorView } from '@codemirror/view';
 import type AiEngine from './AiEngine';
 import type { Status } from './AiEngine';
-import { type Cluster, changeClusters, changeRatio, wordDiff } from './diff';
+import {
+	type Cluster,
+	applyClusters,
+	changeClusters,
+	changeRatio,
+	clusterContext,
+	isSmallEdit,
+	wordDiff,
+} from './diff';
 import { findingLabel, type RewriteGoal } from './prompts';
 import { type AiSettings, TONES, type Tone, toneLabel } from './settings';
 import type { Range } from './text';
@@ -12,6 +20,9 @@ export type RewriteTarget = Range & {
 	text: string;
 	/** Nearby text given to the model as context. */
 	context: string;
+	/** Rest of the enclosing sentence before and after `text`, when `text` is only part of it. */
+	lead?: string;
+	trail?: string;
 };
 
 export type RewriteSectionOptions = {
@@ -35,11 +46,15 @@ export type RewriteSectionOptions = {
 	/** Called once rewrites are ready, so the editor can re-split underlines after the card closes. */
 	onReady?: () => void;
 	/** Highlights the sentence and its edited words while the card is open. */
-	highlight?: (dom: HTMLElement, sentence: { from: number; to: number }, words: { from: number; to: number }[]) => void;
+	highlight?: (
+		dom: HTMLElement,
+		sentence: { from: number; to: number },
+		words: { from: number; to: number }[],
+	) => void;
 };
 
 /** How many separate edits a card may list before it falls back to one whole-sentence rewrite. */
-const MAX_CLUSTERS = 4;
+const MAX_CLUSTERS = 6;
 
 /** The edits a rewrite makes, or null when it rewrites too much to split into small corrections. */
 export function rewriteClusters(original: string, rewrite: string): Cluster[] | null {
@@ -48,20 +63,57 @@ export function rewriteClusters(original: string, rewrite: string): Cluster[] | 
 	return clusters.length > 0 && clusters.length <= MAX_CLUSTERS ? clusters : null;
 }
 
-/** One small correction: a few words of context around a single struck/bold edit. */
-function clusterNode(text: string, c: Cluster): HTMLElement {
-	// Just the edit, like Grammarly's short corrections: struck old words, bold new ones.
-	void text;
-	const out = el('span', 'harper-plus-diff');
-	for (const part of wordDiff(c.before, c.after)) {
+/** Appends struck old words and bold new words for `before` -> `after` to `out`. */
+function appendDiff(out: HTMLElement, before: string, after: string) {
+	for (const part of wordDiff(before, after)) {
 		if (part.kind === 'same') out.append(document.createTextNode(part.text));
 		else if (part.kind === 'del') out.append(el('del', 'harper-plus-diff-del', part.text));
 		else {
-			if (out.lastChild?.nodeName === 'DEL') out.append(document.createTextNode(' '));
+			if (out.lastChild?.nodeName === 'DEL' && /^[\p{L}\p{N}]/u.test(part.text))
+				out.append(document.createTextNode(' '));
 			out.append(el('ins', 'harper-plus-diff-ins', part.text));
 		}
 	}
+}
+
+/** One small correction, with just enough words on each side to judge it. */
+function clusterNode(text: string, c: Cluster, before = '', after = ''): HTMLElement {
+	const out = el('span', 'harper-plus-diff');
+	const shift = before.length;
+	const { lead, trail } = clusterContext(
+		before + text + after,
+		{ ...c, from: c.from + shift, to: c.to + shift },
+		// clusterContext counts the gap next to the edit as one word, so 3 gives two words each side.
+		3,
+	);
+	if (lead) out.append(el('span', 'hp-cluster-context', lead));
+	appendDiff(out, c.before, c.after);
+	if (trail) out.append(el('span', 'hp-cluster-context', trail));
 	return out;
+}
+
+/** The whole sentence with only `clusters` applied, so a larger edit can be judged in context. */
+function sentenceNode(text: string, clusters: Cluster[], lead = '', trail = ''): HTMLElement {
+	const out = el('span', 'harper-plus-diff');
+	out.append(document.createTextNode(lead));
+	let pos = 0;
+	for (const c of [...clusters].sort((a, b) => a.from - b.from)) {
+		out.append(document.createTextNode(text.slice(pos, c.from)));
+		appendDiff(out, c.before, c.after);
+		pos = c.to;
+	}
+	out.append(document.createTextNode(text.slice(pos) + trail));
+	return out;
+}
+
+/** Clarity, conciseness, fluency, and tone edits are about the sentence, so they always show all of it. */
+function wantsSentence(goal: RewriteGoal): boolean {
+	return (
+		goal.kind === 'tone' ||
+		(goal.kind === 'finding' &&
+			goal.findingType !== 'word_choice' &&
+			goal.findingType !== 'grammar')
+	);
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -107,18 +159,11 @@ export function goalHeading(goal: RewriteGoal): string {
 export function renderDiff(before: string, after: string): HTMLElement {
 	const out = el('span', 'harper-plus-diff');
 	const parts = wordDiff(before, after);
-	if (changeRatio(parts, before) > 0.6) {
+	if (changeRatio(parts, before) > 0.6 && before.trim().split(/\s+/).length > 6) {
 		out.append(el('span', 'harper-plus-diff-new', after));
 		return out;
 	}
-	for (const part of parts) {
-		if (part.kind === 'same') out.append(document.createTextNode(part.text));
-		else if (part.kind === 'del') out.append(el('del', 'harper-plus-diff-del', part.text));
-		else {
-			out.append(document.createTextNode(' '));
-			out.append(el('ins', 'harper-plus-diff-ins', part.text));
-		}
-	}
+	appendDiff(out, before, after);
 	return out;
 }
 
@@ -148,7 +193,24 @@ export function renderRewriteSection(
 
 	const wholeButton = (original: string, rewrite: string) => {
 		const button = el('button', 'harper-plus-ai-rewrite');
-		button.append(renderDiff(original, rewrite));
+		const t = opts.resolve();
+		const short =
+			!wantsSentence(goal) &&
+			isSmallEdit([{ from: 0, to: original.length, before: original, after: rewrite }]);
+		if (short) {
+			button.append(
+				clusterNode(
+					original,
+					{ from: 0, to: original.length, before: original, after: rewrite },
+					t?.lead,
+					t?.trail,
+				),
+			);
+		} else {
+			if (t?.lead) button.append(document.createTextNode(t.lead));
+			button.append(renderDiff(original, rewrite));
+			if (t?.trail) button.append(document.createTextNode(t.trail));
+		}
 		button.type = 'button';
 		button.title = 'Use this rewrite';
 		guard(button, () => {
@@ -160,7 +222,8 @@ export function renderRewriteSection(
 
 	const clusterButton = (original: string, c: Cluster) => {
 		const button = el('button', 'hp-suggestion');
-		button.append(clusterNode(original, c));
+		const t = opts.resolve();
+		button.append(clusterNode(original, c, t?.lead, t?.trail));
 		button.type = 'button';
 		button.title = 'Apply this change';
 		guard(button, () => {
@@ -168,6 +231,32 @@ export function renderRewriteSection(
 			const ok =
 				target != null &&
 				(opts.applyRange?.(target.from + c.from, target.from + c.to, c.before, c.after) ?? false);
+			if (!ok) primary.replaceChildren(failed());
+		});
+		return button;
+	};
+
+	const sentenceButton = (original: string, cs: Cluster[]) => {
+		const button = el('button', 'hp-suggestion');
+		const t = opts.resolve();
+		button.append(sentenceNode(original, cs, t?.lead, t?.trail));
+		button.type = 'button';
+		button.title = 'Apply this change';
+		guard(button, () => {
+			const target = opts.resolve();
+			const from = Math.min(...cs.map((c) => c.from));
+			const to = Math.max(...cs.map((c) => c.to));
+			const after = applyClusters(original, cs);
+			const replacement = after.slice(from, to + after.length - original.length);
+			const ok =
+				target != null &&
+				(opts.applyRange?.(
+					target.from + from,
+					target.from + to,
+					original.slice(from, to),
+					replacement,
+				) ??
+					false);
 			if (!ok) primary.replaceChildren(failed());
 		});
 		return button;
@@ -192,11 +281,14 @@ export function renderRewriteSection(
 					? clusters.filter((c) => c.from < opts.focus!.to && c.to > opts.focus!.from)
 					: clusters;
 			if (focused && focused.length > 0 && showPrimary) {
-				for (const c of focused) into.append(clusterButton(original, c));
+				if (wantsSentence(goal) || !isSmallEdit(focused))
+					into.append(sentenceButton(original, focused));
+				else into.append(clusterButton(original, focused[0]));
 				altBox.append(el('div', 'harper-plus-ai-label', 'Rewrite the whole sentence'));
 				altBox.append(wholeButton(original, best));
 			} else {
-				if (!showPrimary) into.append(el('div', 'harper-plus-ai-label', 'AI rewrite of the sentence'));
+				if (!showPrimary)
+					into.append(el('div', 'harper-plus-ai-label', 'AI rewrite of the sentence'));
 				into.append(wholeButton(original, best));
 			}
 			if (rest.length > 0) {
@@ -205,7 +297,10 @@ export function renderRewriteSection(
 			}
 			if (!opts.focus) opts.onReady?.();
 			if (target && opts.highlight) {
-				const words = (focused ?? []).map((c) => ({ from: target.from + c.from, to: target.from + c.to }));
+				const words = (focused ?? []).map((c) => ({
+					from: target.from + c.from,
+					to: target.from + c.to,
+				}));
 				opts.highlight(primary, { from: target.from, to: target.to }, words);
 			}
 		}

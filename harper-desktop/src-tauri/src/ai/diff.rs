@@ -286,7 +286,71 @@ pub fn rewrite_clusters(before: &str, after: &str) -> Option<Vec<Cluster>> {
         return None;
     }
     let clusters = change_clusters(before, after);
-    (!clusters.is_empty() && clusters.len() <= 4).then_some(clusters)
+    (!clusters.is_empty() && clusters.len() <= 6).then_some(clusters)
+}
+
+/// `text` with only `clusters` applied, leaving every other change in the rewrite out.
+pub fn apply_clusters(text: &str, clusters: &[Cluster]) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut sorted: Vec<&Cluster> = clusters.iter().collect();
+    sorted.sort_by_key(|c| c.start);
+    let mut out = String::new();
+    let mut pos = 0;
+    for c in sorted {
+        out.extend(&chars[pos.min(c.start)..c.start]);
+        out.push_str(&c.after);
+        pos = c.end;
+    }
+    out.extend(&chars[pos.min(chars.len())..]);
+    out
+}
+
+fn word_count(s: &str) -> usize {
+    s.split_whitespace().count()
+}
+
+/// True for one short edit (a few words), which reads fine with a little context around it.
+/// Anything larger is shown inside its whole sentence, like Grammarly's "Improve your text".
+pub fn is_small_edit(clusters: &[Cluster]) -> bool {
+    clusters.len() == 1
+        && word_count(&clusters[0].before) <= 3
+        && word_count(&clusters[0].after) <= 3
+}
+
+/// Up to `words` words of `text` on each side of an edit, with "..." where the sentence goes on.
+pub fn cluster_context(text: &str, c: &Cluster, words: usize) -> (String, String) {
+    let chars: Vec<char> = text.chars().collect();
+    let mut start = c.start;
+    let mut count = 0;
+    while start > 0 {
+        if chars[start - 1].is_whitespace() && start < c.start && !chars[start].is_whitespace() {
+            count += 1;
+            if count == words {
+                break;
+            }
+        }
+        start -= 1;
+    }
+    let mut end = c.end.min(chars.len());
+    count = 0;
+    while end < chars.len() {
+        if chars[end].is_whitespace() && end > c.end && !chars[end - 1].is_whitespace() {
+            count += 1;
+            if count == words {
+                break;
+            }
+        }
+        end += 1;
+    }
+    let mut lead: String = chars[start..c.start.min(chars.len())].iter().collect();
+    if start > 0 {
+        lead.insert_str(0, "...");
+    }
+    let mut trail: String = chars[c.end.min(chars.len())..end].iter().collect();
+    if end < chars.len() {
+        trail.push_str("...");
+    }
+    (lead, trail)
 }
 
 #[cfg(test)]
@@ -316,10 +380,34 @@ mod tests {
     }
 
     #[test]
+    fn context_and_partial_apply() {
+        let text = "I think you are missing an even bigger argument here.";
+        let c = change_clusters(text, "I think you are missing a bigger argument here.");
+        assert_eq!(c.len(), 1);
+        assert!(is_small_edit(&c));
+        let (lead, trail) = cluster_context(text, &c[0], 2);
+        assert_eq!(lead, "...are missing ");
+        assert_eq!(trail, " bigger argument...");
+        let before = "In class we discussed how people project their own beliefs at length.";
+        let cs = change_clusters(
+            before,
+            "In class, we discussed how people project their own beliefs.",
+        );
+        assert_eq!(cs.len(), 2);
+        assert_eq!(
+            apply_clusters(before, &cs[..1]),
+            "In class, we discussed how people project their own beliefs at length."
+        );
+    }
+
+    #[test]
     fn clusters_split_and_attach_insertions() {
         let c = change_clusters("In class we discussed it.", "In class, we discussed it.");
         assert_eq!(c.len(), 1);
-        assert_eq!((c[0].before.as_str(), c[0].after.as_str()), ("class", "class,"));
+        assert_eq!(
+            (c[0].before.as_str(), c[0].after.as_str()),
+            ("class", "class,")
+        );
         let c = change_clusters(
             "While I once again agree with your end conclusion, I think you are missing an even bigger argument.",
             "While I again agree with your conclusion, I think you are missing an even stronger argument.",

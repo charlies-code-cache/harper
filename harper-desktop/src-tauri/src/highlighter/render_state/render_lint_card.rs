@@ -12,7 +12,13 @@ use harper_core::linting::{Lint, LintKind, Suggestion};
 use super::super::fonts;
 use super::lint_kind_color32;
 use super::popup_layout::{PopupLayout, UNBOUNDED_VIEWPORT, popup_layout};
-use crate::ai::{AiStatus, Tone, diff::{DiffPart, change_ratio, rewrite_clusters, word_diff}};
+use crate::ai::{
+    AiStatus, Tone,
+    diff::{
+        DiffPart, apply_clusters, change_ratio, cluster_context, is_small_edit, rewrite_clusters,
+        word_diff,
+    },
+};
 use crate::rect::Rect;
 
 const LIST_WIDTH: f32 = 210.0;
@@ -158,6 +164,8 @@ pub struct AiCard {
     pub focus: (usize, usize),
     /// False when Harper already has a fix: the AI rewrite waits behind "See more".
     pub primary: bool,
+    /// Clarity, conciseness, fluency, and tone edits always show the whole sentence.
+    pub whole_sentence: bool,
 }
 
 const DEL_COLOR: egui::Color32 = egui::Color32::from_rgb(0xd9, 0x38, 0x38);
@@ -308,8 +316,7 @@ fn render_suggestion_list(
         )
     };
     if lint.suggestions.is_empty()
-        && suggestion_row(ui, lint.lint_kind, &empty_label, empty_hover, selected == 0)
-        .hovered()
+        && suggestion_row(ui, lint.lint_kind, &empty_label, empty_hover, selected == 0).hovered()
     {
         *action = Some(LintCardAction::HoverSuggestion(0));
     }
@@ -593,7 +600,10 @@ fn render_flyout(
 /// struck through in red and added words in bold blue, then tone chips and the text's tone.
 fn render_ai_section(ui: &mut egui::Ui, ai: &AiCard, action: &mut Option<LintCardAction>) {
     let width = FLYOUT_WIDTH - 20.0;
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(FLYOUT_WIDTH, DIVIDER_WIDTH), egui::Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(
+        egui::vec2(FLYOUT_WIDTH, DIVIDER_WIDTH),
+        egui::Sense::hover(),
+    );
     ui.painter().hline(
         rect.x_range(),
         rect.center().y,
@@ -601,11 +611,20 @@ fn render_ai_section(ui: &mut egui::Ui, ai: &AiCard, action: &mut Option<LintCar
     );
 
     egui::Frame::new()
-        .inner_margin(egui::Margin { left: 10, right: 10, top: 8, bottom: 8 })
+        .inner_margin(egui::Margin {
+            left: 10,
+            right: 10,
+            top: 8,
+            bottom: 8,
+        })
         .show(ui, |ui| {
             ui.set_width(width);
             ui.spacing_mut().item_spacing = egui::vec2(0.0, 4.0);
-            ui.label(egui::RichText::new(&ai.heading).size(12.0).color(MUTED_TEXT_COLOR));
+            ui.label(
+                egui::RichText::new(&ai.heading)
+                    .size(12.0)
+                    .color(MUTED_TEXT_COLOR),
+            );
 
             match &ai.status {
                 AiStatus::Pending => {
@@ -617,7 +636,11 @@ fn render_ai_section(ui: &mut egui::Ui, ai: &AiCard, action: &mut Option<LintCar
                     );
                 }
                 AiStatus::Error(message) => {
-                    ui.label(egui::RichText::new(message).size(12.0).color(SUBTLE_TEXT_COLOR));
+                    ui.label(
+                        egui::RichText::new(message)
+                            .size(12.0)
+                            .color(SUBTLE_TEXT_COLOR),
+                    );
                 }
                 AiStatus::Ready(rewrites) => {
                     for rewrite in rewrites {
@@ -634,7 +657,11 @@ fn render_ai_section(ui: &mut egui::Ui, ai: &AiCard, action: &mut Option<LintCar
                     ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
                     for tone in Tone::ALL {
                         let active = ai.active_tone == Some(tone);
-                        let fill = if active { ACCENT_FILL } else { BUTTON_BACKGROUND };
+                        let fill = if active {
+                            ACCENT_FILL
+                        } else {
+                            BUTTON_BACKGROUND
+                        };
                         if flyout_button(
                             ui,
                             ButtonContent::Text(tone.label()),
@@ -1240,7 +1267,10 @@ pub fn render_gcard(
             ui.set_max_width(GCARD_WIDTH);
             card_frame()
                 .corner_radius(egui::CornerRadius::same(10))
-                .inner_margin(egui::Margin::symmetric(GCARD_PAD_X as i8, GCARD_PAD_Y as i8))
+                .inner_margin(egui::Margin::symmetric(
+                    GCARD_PAD_X as i8,
+                    GCARD_PAD_Y as i8,
+                ))
                 .show(ui, |ui| {
                     ui.set_width(inner_width);
                     ui.spacing_mut().item_spacing = egui::vec2(0.0, 6.0);
@@ -1275,7 +1305,11 @@ fn gcard_contents(
         }
         _ => lint.lint_kind.to_string(),
     };
-    ui.label(egui::RichText::new(heading).size(13.0).color(MUTED_TEXT_COLOR));
+    ui.label(
+        egui::RichText::new(heading)
+            .size(13.0)
+            .color(MUTED_TEXT_COLOR),
+    );
 
     let message_inline = lint.suggestions.is_empty();
     if message_inline {
@@ -1285,7 +1319,9 @@ fn gcard_contents(
     for suggestion in lint.suggestions.iter().take(3) {
         let after = match suggestion {
             Suggestion::ReplaceWith(chars) => chars.iter().collect(),
-            Suggestion::InsertAfter(chars) => format!("{problem}{}", chars.iter().collect::<String>()),
+            Suggestion::InsertAfter(chars) => {
+                format!("{problem}{}", chars.iter().collect::<String>())
+            }
             Suggestion::Remove => String::new(),
         };
         if diff_row(ui, problem, &after, width, GCARD_BIG, false).clicked() {
@@ -1304,7 +1340,11 @@ fn gcard_contents(
                 );
             }
             AiStatus::Error(message) => {
-                ui.label(egui::RichText::new(message).size(13.0).color(SUBTLE_TEXT_COLOR));
+                ui.label(
+                    egui::RichText::new(message)
+                        .size(13.0)
+                        .color(SUBTLE_TEXT_COLOR),
+                );
             }
             AiStatus::Ready(rewrites) => {
                 if let Some(best) = rewrites.first() {
@@ -1320,17 +1360,46 @@ fn gcard_contents(
                         if touching.is_empty() { cs } else { touching }
                     });
                     match clusters {
+                        Some(cs) if card.whole_sentence || !is_small_edit(&cs) => {
+                            // Larger edits read in their whole sentence, like Grammarly.
+                            let after = apply_clusters(&card.target, &cs);
+                            let start = cs.iter().map(|c| c.start).min().unwrap_or(0);
+                            let end = cs.iter().map(|c| c.end).max().unwrap_or(start);
+                            let grow = after.chars().count() as isize
+                                - card.target.chars().count() as isize;
+                            let text: String = after
+                                .chars()
+                                .skip(start)
+                                .take(((end - start) as isize + grow).max(0) as usize)
+                                .collect();
+                            if diff_row(ui, &card.target, &after, width, GCARD_BIG, false).clicked()
+                            {
+                                action = Some(LintCardAction::ApplyEdit {
+                                    start: card.target_start + start,
+                                    end: card.target_start + end,
+                                    text,
+                                });
+                            }
+                        }
                         Some(cs) => {
-                            for c in cs {
-                                if diff_row(ui, &c.before, &c.after, width, GCARD_BIG, false)
-                                    .clicked()
-                                {
-                                    action = Some(LintCardAction::ApplyEdit {
-                                        start: card.target_start + c.start,
-                                        end: card.target_start + c.end,
-                                        text: c.after.clone(),
-                                    });
-                                }
+                            // One small edit: just enough words around it to judge it.
+                            let c = &cs[0];
+                            let (lead, trail) = cluster_context(&card.target, c, 2);
+                            if diff_row(
+                                ui,
+                                &format!("{lead}{}{trail}", c.before),
+                                &format!("{lead}{}{trail}", c.after),
+                                width,
+                                GCARD_BIG,
+                                false,
+                            )
+                            .clicked()
+                            {
+                                action = Some(LintCardAction::ApplyEdit {
+                                    start: card.target_start + c.start,
+                                    end: card.target_start + c.end,
+                                    text: c.after.clone(),
+                                });
                             }
                         }
                         None => {
@@ -1346,8 +1415,11 @@ fn gcard_contents(
 
     if expanded {
         let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 1.0), egui::Sense::hover());
-        ui.painter()
-            .hline(rect.x_range(), rect.center().y, egui::Stroke::new(1.0_f32, DIVIDER_COLOR));
+        ui.painter().hline(
+            rect.x_range(),
+            rect.center().y,
+            egui::Stroke::new(1.0_f32, DIVIDER_COLOR),
+        );
         if !message_inline {
             render_message_sized(ui, markdown_cache, &lint.message, lint.lint_kind, 14.0);
         }
@@ -1367,12 +1439,20 @@ fn gcard_contents(
                 }
             }
             if card.tones_enabled {
-                ui.label(egui::RichText::new("Change the tone").size(12.5).color(MUTED_TEXT_COLOR));
+                ui.label(
+                    egui::RichText::new("Change the tone")
+                        .size(12.5)
+                        .color(MUTED_TEXT_COLOR),
+                );
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
                     for tone in Tone::ALL {
                         let active = card.active_tone == Some(tone);
-                        let fill = if active { ACCENT_FILL } else { BUTTON_BACKGROUND };
+                        let fill = if active {
+                            ACCENT_FILL
+                        } else {
+                            BUTTON_BACKGROUND
+                        };
                         if flyout_button(
                             ui,
                             ButtonContent::Text(tone.label()),
@@ -1426,14 +1506,25 @@ enum CardIcon {
     Dots,
 }
 
-fn icon_row(ui: &mut egui::Ui, icon: CardIcon, label: &str, width: f32, size: f32) -> egui::Response {
+fn icon_row(
+    ui: &mut egui::Ui,
+    icon: CardIcon,
+    label: &str,
+    width: f32,
+    size: f32,
+) -> egui::Response {
     let height = size + 16.0;
     let (rect, response) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::click());
     let hovered = response.hovered();
     if hovered {
-        ui.painter().rect_filled(rect.expand2(egui::vec2(6.0, 0.0)), 6.0, HOVER_BACKGROUND);
+        ui.painter()
+            .rect_filled(rect.expand2(egui::vec2(6.0, 0.0)), 6.0, HOVER_BACKGROUND);
     }
-    let color = if hovered { TEXT_COLOR } else { MUTED_TEXT_COLOR };
+    let color = if hovered {
+        TEXT_COLOR
+    } else {
+        MUTED_TEXT_COLOR
+    };
     let icon_rect = egui::Rect::from_center_size(
         egui::pos2(rect.left() + 9.0, rect.center().y),
         egui::vec2(16.0, 16.0),
@@ -1445,9 +1536,27 @@ fn icon_row(ui: &mut egui::Ui, icon: CardIcon, label: &str, width: f32, size: f3
         CardIcon::Trash => {
             let r = icon_rect;
             p.hline(r.left()..=r.right(), r.top() + 3.5, stroke);
-            p.line_segment([r.left_top() + egui::vec2(5.5, 3.5), r.left_top() + egui::vec2(5.5, 1.0)], stroke);
-            p.line_segment([r.left_top() + egui::vec2(5.5, 1.0), r.left_top() + egui::vec2(10.5, 1.0)], stroke);
-            p.line_segment([r.left_top() + egui::vec2(10.5, 1.0), r.left_top() + egui::vec2(10.5, 3.5)], stroke);
+            p.line_segment(
+                [
+                    r.left_top() + egui::vec2(5.5, 3.5),
+                    r.left_top() + egui::vec2(5.5, 1.0),
+                ],
+                stroke,
+            );
+            p.line_segment(
+                [
+                    r.left_top() + egui::vec2(5.5, 1.0),
+                    r.left_top() + egui::vec2(10.5, 1.0),
+                ],
+                stroke,
+            );
+            p.line_segment(
+                [
+                    r.left_top() + egui::vec2(10.5, 1.0),
+                    r.left_top() + egui::vec2(10.5, 3.5),
+                ],
+                stroke,
+            );
             p.add(egui::Shape::line(
                 vec![
                     r.left_top() + egui::vec2(2.5, 3.5),
@@ -1457,8 +1566,20 @@ fn icon_row(ui: &mut egui::Ui, icon: CardIcon, label: &str, width: f32, size: f3
                 ],
                 stroke,
             ));
-            p.line_segment([r.left_top() + egui::vec2(6.5, 6.5), r.left_top() + egui::vec2(6.5, 12.0)], stroke);
-            p.line_segment([r.left_top() + egui::vec2(9.5, 6.5), r.left_top() + egui::vec2(9.5, 12.0)], stroke);
+            p.line_segment(
+                [
+                    r.left_top() + egui::vec2(6.5, 6.5),
+                    r.left_top() + egui::vec2(6.5, 12.0),
+                ],
+                stroke,
+            );
+            p.line_segment(
+                [
+                    r.left_top() + egui::vec2(9.5, 6.5),
+                    r.left_top() + egui::vec2(9.5, 12.0),
+                ],
+                stroke,
+            );
             rect.left() + 28.0
         }
         CardIcon::Book => {

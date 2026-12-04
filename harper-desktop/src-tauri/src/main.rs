@@ -49,6 +49,8 @@ mod desktop_updater;
 pub mod highlighter;
 pub mod highlighter_service;
 pub mod lint_kind_color;
+pub mod obsidian_sync;
+pub mod browser_sync;
 mod os_broker;
 pub mod rect;
 
@@ -181,6 +183,9 @@ pub fn run_tauri() {
             app.handle()
                 .plugin(tauri_plugin_updater::Builder::new().build())?;
 
+            obsidian_sync::spawn(config.clone());
+            browser_sync::spawn(config.clone());
+
             let highlighter_service = HighlighterService::new(config, app.handle().clone());
             if should_start_highlighter {
                 let _ = highlighter_service
@@ -305,6 +310,7 @@ pub fn run_highlighter(has_parent: bool) {
     let lint_user_dictionary = user_dictionary.clone();
     let lint_debounce_ms = debounce_ms.clone();
     let lint_debounce_state = Rc::new(RefCell::new(DebounceState::default()));
+    let lint_typing = Rc::new(RefCell::new(ai::text::TypingTracker::default()));
 
     let ignore_client = client.clone();
     let ignore_runtime = sync_runtime.clone();
@@ -336,10 +342,20 @@ pub fn run_highlighter(has_parent: bool) {
     let lint_text = move |text: &str| {
         let debounce_ms = *lint_debounce_ms.borrow();
         let mut debounce_state = lint_debounce_state.borrow_mut();
+        let typing = {
+            let mut tracker = lint_typing.borrow_mut();
+            let chars: Vec<char> = text.chars().collect();
+            tracker.observe(&chars);
+            Typing {
+                word: tracker.typing_word(),
+                at: tracker.edit_point(),
+            }
+        };
 
         match debounce_state.status(text, debounce_ms) {
             DebounceStatus::Cached(mut lints) => {
-                add_ai_lints(text, &mut lints, &lint_ignored_lints.borrow());
+                typing.hold_back(&mut lints);
+                add_ai_lints(text, &mut lints, &lint_ignored_lints.borrow(), &typing);
                 return lints;
             }
             DebounceStatus::Ready => {}
@@ -356,7 +372,13 @@ pub fn run_highlighter(has_parent: bool) {
 
         debounce_state.store_lints(text, debounce_ms, &organized_lints);
 
-        add_ai_lints(text, &mut organized_lints, &lint_ignored_lints.borrow());
+        typing.hold_back(&mut organized_lints);
+        add_ai_lints(
+            text,
+            &mut organized_lints,
+            &lint_ignored_lints.borrow(),
+            &typing,
+        );
         organized_lints
     };
 
@@ -397,6 +419,8 @@ pub fn run_highlighter(has_parent: bool) {
             last_update_check: None,
             highlighter_service_enabled: true,
             ai: ai::engine().config(),
+            obsidian_sync: Default::default(),
+            browser_sync: true,
         };
         *dictionary_linter.borrow_mut() = config.create_linter();
 
@@ -566,6 +590,8 @@ fn fetch_highlighter_config(
             last_update_check: None,
             highlighter_service_enabled: true,
             ai,
+            obsidian_sync: Default::default(),
+            browser_sync: true,
         })
     })
 }
@@ -601,10 +627,40 @@ fn apply_highlighter_config(
     ai::engine().set_config(config.ai);
 }
 
+/// Harper Plus: where the author is writing, guessed from how the focused text changes.
+struct Typing {
+    /// The word still being typed; lints on it wait until typing moves on or pauses.
+    word: Option<(usize, usize)>,
+    /// Where the author last typed; holds back AI scans of an unfinished sentence there.
+    at: Option<usize>,
+}
+
+impl Typing {
+    fn overlaps(&self, span: harper_core::Span<char>) -> bool {
+        self.word
+            .is_some_and(|(start, end)| span.start <= end && span.end >= start)
+    }
+
+    fn hold_back(&self, lints: &mut BTreeMap<String, Vec<Lint>>) {
+        if self.word.is_none() {
+            return;
+        }
+        for rule_lints in lints.values_mut() {
+            rule_lints.retain(|l| !self.overlaps(l.span));
+        }
+        lints.retain(|_, l| !l.is_empty());
+    }
+}
+
 /// Harper Plus: merges cached AI findings into the lint map, starts prefetching rewrites in
 /// background mode, and narrows long flags to the words a rewrite changes (Grammarly-style).
 /// Never blocks: model work is queued on the AI thread.
-fn add_ai_lints(text: &str, lints: &mut BTreeMap<String, Vec<Lint>>, ignored: &IgnoredLints) {
+fn add_ai_lints(
+    text: &str,
+    lints: &mut BTreeMap<String, Vec<Lint>>,
+    ignored: &IgnoredLints,
+    typing: &Typing,
+) {
     let engine = ai::engine();
     let config = engine.config();
     if !config.enabled {
@@ -613,8 +669,9 @@ fn add_ai_lints(text: &str, lints: &mut BTreeMap<String, Vec<Lint>>, ignored: &I
     let chars: Vec<char> = text.chars().collect();
 
     let ai_lints: Vec<Lint> = engine
-        .scan(&chars)
+        .scan(&chars, typing.at)
         .into_iter()
+        .filter(|finding| !typing.overlaps(harper_core::Span::new(finding.start, finding.end)))
         .map(|finding| Lint {
             span: harper_core::Span::new(finding.start, finding.end),
             lint_kind: finding.kind.lint_kind(),
@@ -625,6 +682,15 @@ fn add_ai_lints(text: &str, lints: &mut BTreeMap<String, Vec<Lint>>, ignored: &I
                 finding.reason
             },
             priority: 200,
+        })
+        .collect();
+    // An AI flag on words Harper already flags would only stack a second underline.
+    let ai_lints: Vec<Lint> = ai_lints
+        .into_iter()
+        .filter(|a| {
+            !lints.values().flatten().any(|h| {
+                a.span.start < h.span.end && a.span.end > h.span.start && h.span.len() < 60
+            })
         })
         .collect();
     if !ai_lints.is_empty() {
@@ -638,6 +704,7 @@ fn add_ai_lints(text: &str, lints: &mut BTreeMap<String, Vec<Lint>>, ignored: &I
             let target = ai::lint_target(&config, &chars, rule, &lint);
             if let Some(t) = &target
                 && config.timing == ai::AiTiming::Prefetch
+                && config.background_allowed()
             {
                 engine.rewrites(&t.text, &t.context, &t.goal, ai::Priority::Prefetch);
             }
@@ -649,17 +716,24 @@ fn add_ai_lints(text: &str, lints: &mut BTreeMap<String, Vec<Lint>>, ignored: &I
                 out.push(lint);
                 continue;
             }
-            let mut ranges: Vec<(usize, usize)> = target
+            let ready = target
                 .as_ref()
-                .and_then(|t| {
-                    engine.peek_rewrites(&t.text, &t.goal).map(|r| {
-                        ai::changed_ranges(&t.text, &r[0])
-                            .into_iter()
-                            .map(|(s, e)| (t.start + s, t.start + e))
-                            .collect()
-                    })
+                .and_then(|t| engine.peek_rewrites(&t.text, &t.goal).map(|r| (t, r)));
+            let mut ranges: Vec<(usize, usize)> = ready
+                .as_ref()
+                .map(|(t, r)| {
+                    ai::changed_ranges(&t.text, &r[0])
+                        .into_iter()
+                        .map(|(s, e)| (t.start + s, t.start + e))
+                        .collect()
                 })
                 .unwrap_or_default();
+            if ranges.is_empty()
+                && let Some((t, _)) = &ready
+            {
+                // A whole-sentence rewrite changes the whole sentence, so all of it is underlined.
+                ranges.push((t.start, t.end));
+            }
             if ranges.is_empty() {
                 ranges.push(ai::anchor_range(&chars, lint.span.start, lint.span.end));
             }

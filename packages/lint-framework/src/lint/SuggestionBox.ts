@@ -8,6 +8,61 @@ import { type LintKind, lintKindColor } from './lintKindColor';
 import type { UnpackedLint, UnpackedSuggestion } from './unpackLint';
 
 const settingsIconSvg = icon(faSliders).html.join('');
+
+/** Harper Plus: one AI rewrite offered under Harper's own suggestions. */
+export type AiRewriteOption = {
+	/** Pre-escaped HTML showing the edit (struck old words, bold new words). */
+	html: string;
+	title: string;
+	apply: () => void | Promise<void>;
+};
+
+/** Harper Plus: the AI rewrite block for one lint, re-read on every popup render. */
+export type AiRewriteSection = {
+	heading: string;
+	state: 'pending' | 'ready' | 'error';
+	message?: string;
+	options: AiRewriteOption[];
+};
+
+/**
+ * Returns the AI section for a lint, or null when the lint gets none. `rerender` redraws the
+ * popup once results arrive; providers must only call it asynchronously.
+ */
+export type AiRewritesProvider = (
+	box: IgnorableLintBox,
+	rerender: () => void,
+) => AiRewriteSection | null;
+
+/** Harper Plus AI findings use rule names with this prefix. */
+const AI_RULE_PREFIX = 'HarperPlus';
+
+function aiSectionNode(section: AiRewriteSection, applyAi: (o: AiRewriteOption) => void): VNode {
+	const body =
+		section.state === 'pending'
+			? [h('div', { className: 'hp-ai-status' }, 'Writing rewrites…')]
+			: section.state === 'error'
+				? [h('div', { className: 'hp-ai-status hp-ai-error' }, section.message ?? 'AI unavailable')]
+				: section.options.map((o, i) =>
+						h(
+							'button',
+							{
+								key: `hp-ai-${i}`,
+								type: 'button',
+								className: 'hp-ai-option',
+								title: o.title,
+								onmousedown: (event: MouseEvent) => event.preventDefault(),
+								onclick: () => applyAi(o),
+								innerHTML: o.html,
+							},
+							[],
+						),
+					);
+	return h('div', { className: 'hp-ai-section' }, [
+		h('div', { className: 'hp-ai-heading' }, section.heading),
+		...body,
+	]);
+}
 const PANEL_GAP = 6;
 const VIEWPORT_MARGIN = 8;
 
@@ -343,7 +398,7 @@ function flyoutPanel(
 			),
 		);
 	}
-	if (actions.reportError) {
+	if (actions.reportError && !box.rule.startsWith(AI_RULE_PREFIX)) {
 		children.push(
 			button(
 				'Report',
@@ -468,6 +523,16 @@ function styleTag(kind: LintKind) {
 .harper-hint-content { display:flex; gap:8px; align-items:flex-start; padding:8px 10px; font-size:13px; line-height:18px; }
 .harper-hint-icon { flex:0 0 auto; width:18px; height:18px; border-radius:50%; background:#fff3c4; color:#7c5e10; display:flex; align-items:center; justify-content:center; font-weight:700; }
 .harper-hint-title { font-weight:600; margin-right:6px; color:#1f2328; }
+.harper-container.hp-wide { width:min(320px, calc(100vw - 16px)); }
+.hp-ai-section { border-top:1px solid #eaeef2; margin-top:4px; padding:4px 0; }
+.hp-ai-heading { padding:4px 10px 2px; font-size:11px; font-weight:600; letter-spacing:0.02em; color:#4a6ee0; }
+.hp-ai-status { padding:4px 10px 6px; font-size:12px; color:#8b949e; }
+.hp-ai-error { color:#cf222e; }
+.hp-ai-option { display:block; width:100%; border:0; background:transparent; text-align:left; padding:5px 10px; font-size:12.5px; line-height:18px; color:#1f2328; white-space:normal; overflow-wrap:anywhere; transition:background 120ms ease; }
+.hp-ai-option:hover, .hp-ai-option:focus-visible { background:rgba(74,110,224,0.08); }
+.hp-ai-option del { color:#cf222e; text-decoration:line-through; opacity:0.75; }
+.hp-ai-option ins { color:#1a7f37; text-decoration:none; font-weight:600; }
+.hp-ai-option .hp-ctx { color:#8b949e; }
 .fade-in { animation:fadeIn 100ms ease-in-out; }
 @keyframes fadeIn { from { opacity:0; transform:scale(0.95); } to { opacity:1; transform:scale(1); } }
 @media (max-width:421px) {
@@ -492,6 +557,12 @@ function styleTag(kind: LintKind) {
  .harper-hint-drawer { background:#151b23; color:#9aa4af; }
  .harper-hint-icon { background:#3a2f0b; color:#f2cc60; }
  .harper-report-link { color:#58a6ff; }
+ .hp-ai-section { border-top-color:#30363d; }
+ .hp-ai-heading { color:#8fb0f7; }
+ .hp-ai-option { color:#e6edf3; }
+ .hp-ai-option:hover, .hp-ai-option:focus-visible { background:rgba(143,176,247,0.10); }
+ .hp-ai-option del { color:#ff7b72; }
+ .hp-ai-option ins { color:#56d364; }
  .harper-popup button:focus-visible { outline-color:#58a6ff; }
 }
 `,
@@ -511,9 +582,12 @@ export default function SuggestionBox(props: {
 		addToUserDictionary?: (words: string[]) => Promise<void>;
 		reportError?: (lint: UnpackedLint, ruleId: string) => Promise<void>;
 		setRuleEnabled?: (ruleId: string, enabled: boolean) => Promise<void> | void;
+		aiRewrites?: AiRewritesProvider;
 	};
 	hint: string | null;
 	close: () => void;
+	/** Redraws the popup (used when AI rewrites finish). */
+	rerender?: () => void;
 }) {
 	const { box, selectedIndex, actions, close } = props;
 	const suggestions = box.lint.suggestions.length ? box.lint.suggestions : [undefined];
@@ -557,6 +631,14 @@ export default function SuggestionBox(props: {
 			}
 		}
 	};
+	const aiSection = actions.aiRewrites?.(box, props.rerender ?? (() => {})) ?? null;
+	const applyAi = (option: AiRewriteOption) => {
+		savedRestore = null;
+		void Promise.resolve()
+			.then(() => option.apply())
+			.catch(console.error)
+			.finally(close);
+	};
 	const rowNodes = suggestions.map((suggestion, index) =>
 		suggestionRow(suggestion, index, props, () => apply(suggestion)),
 	);
@@ -571,7 +653,7 @@ export default function SuggestionBox(props: {
 		},
 		[
 			styleTag(box.lint.lint_kind),
-			h('div', { className: 'harper-container' }, [
+			h('div', { className: `harper-container${aiSection ? ' hp-wide' : ''}` }, [
 				h(
 					'div',
 					{
@@ -583,6 +665,7 @@ export default function SuggestionBox(props: {
 					},
 					rowNodes,
 				),
+				...(aiSection ? [aiSectionNode(aiSection, applyAi)] : []),
 				listFooter(props, refocusClose),
 				...(hint ? [hint] : []),
 			]),

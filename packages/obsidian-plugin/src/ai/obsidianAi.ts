@@ -18,11 +18,12 @@ import { TONES, type Tone, toneLabel } from './settings';
 import { lineAround } from './text';
 
 /** HTTP through Obsidian's `requestUrl`, which is not subject to browser CORS rules. */
-export const obsidianTransport: HttpTransport = async ({ url, method, body }) => {
+export const obsidianTransport: HttpTransport = async ({ url, method, body, headers }) => {
 	const res = await requestUrl({
 		url,
 		method,
 		body,
+		headers,
 		contentType: body ? 'application/json' : undefined,
 		throw: false,
 	});
@@ -101,7 +102,12 @@ export class RewriteModal extends Modal {
 		original.createEl('div', { text: this.sel.text, cls: 'setting-item-description' });
 
 		const list = contentEl.createDiv({ cls: 'harper-plus-modal-list' });
-		const { key, status } = this.engine.requestRewrites(this.sel.text, this.sel.context, this.goal, 'hover');
+		const { key, status } = this.engine.requestRewrites(
+			this.sel.text,
+			this.sel.context,
+			this.goal,
+			'hover',
+		);
 		const draw = (s: Status<string[]>) => {
 			list.empty();
 			if (s.state === 'pending') {
@@ -110,7 +116,9 @@ export class RewriteModal extends Modal {
 				list.createEl('p', { text: s.message, cls: 'mod-warning' });
 			} else {
 				for (const rewrite of s.value) {
-					const b = list.createEl('button', { cls: 'harper-plus-ai-rewrite harper-plus-modal-option' });
+					const b = list.createEl('button', {
+						cls: 'harper-plus-ai-rewrite harper-plus-modal-option',
+					});
 					b.append(renderDiff(this.sel.text, rewrite));
 					b.onclick = () => this.apply(rewrite);
 				}
@@ -144,7 +152,20 @@ export class RewriteModal extends Modal {
 /** Grammarly-style underline colors: soft pink for correctness, light blue for clarity, green for
  * engagement, lavender for delivery. */
 const UNDERLINE_GROUPS: [string[], string][] = [
-	[['Agreement', 'BoundaryError', 'Capitalization', 'Eggcorn', 'Grammar', 'Malapropism', 'Punctuation', 'Spelling', 'Typo'], '#ef8a98'],
+	[
+		[
+			'Agreement',
+			'BoundaryError',
+			'Capitalization',
+			'Eggcorn',
+			'Grammar',
+			'Malapropism',
+			'Punctuation',
+			'Spelling',
+			'Typo',
+		],
+		'#ef8a98',
+	],
 	[['Readability', 'Redundancy', 'Repetition', 'WordOrder'], '#8fb0f7'],
 	[['WordChoice', 'Enhancement', 'Style'], '#6fcf9e'],
 	[['Usage', 'Nonstandard', 'Regionalism', 'Formatting', 'Miscellaneous'], '#b79cf3'],
@@ -216,7 +237,8 @@ export class ObsidianAi {
 			name: 'Rewrite selection or line with AI',
 			editorCheckCallback: (checking, editor) => {
 				if (!this.ready()) return false;
-				if (!checking) this.openRewrite(editor, { kind: 'fix', problem: 'Improve clarity and flow.' });
+				if (!checking)
+					this.openRewrite(editor, { kind: 'fix', problem: 'Improve clarity and flow.' });
 				return true;
 			},
 		});
@@ -246,7 +268,9 @@ export class ObsidianAi {
 				if (!this.ready()) return;
 				menu.addItem((item) => {
 					item.setTitle('Rewrite with AI').setIcon('sparkles').setSection('harper-plus');
-					item.onClick(() => this.openRewrite(editor, { kind: 'fix', problem: 'Improve clarity and flow.' }));
+					item.onClick(() =>
+						this.openRewrite(editor, { kind: 'fix', problem: 'Improve clarity and flow.' }),
+					);
 				});
 				if (this.settings?.toneRewrites) {
 					for (const tone of ['formal', 'casual', 'confident', 'friendly'] as Tone[]) {
@@ -264,7 +288,9 @@ export class ObsidianAi {
 		this.toneEl.style.display = 'none';
 		this.toneEl.onclick = () => this.showToneDetails();
 
-		p.registerEvent(p.app.workspace.on('editor-change', (editor: Editor) => this.scheduleTone(editor)));
+		p.registerEvent(
+			p.app.workspace.on('editor-change', (editor: Editor) => this.scheduleTone(editor)),
+		);
 		p.registerEvent(
 			p.app.workspace.on('active-leaf-change', () => {
 				const view = p.app.workspace.getActiveViewOfType(MarkdownView);
@@ -301,6 +327,8 @@ export class ObsidianAi {
 	private detectTone(text: string, announce: boolean) {
 		const engine = this.engine;
 		if (engine == null) return;
+		// Automatic tone checks are background work; the command (announce) always runs.
+		if (!announce && !engine.backgroundAllowed()) return;
 		const body = text.replace(/^---\n[\s\S]*?\n---\n/, '').trim();
 		if (body.split(/\s+/).length < 12) {
 			if (announce) new Notice('Write a bit more before detecting tone.');

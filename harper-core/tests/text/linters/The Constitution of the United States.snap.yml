@@ -45,17 +45,6 @@ Suggest:
 
 
 
-Lint:    Spelling (63 priority)
-Message: |
-      11 | ## Article. I.
-         |             ^~ Did you mean to spell `I.` this way?
-Suggest:
-  - Replace with: “I”
-  - Replace with: “Id”
-  - Replace with: “If”
-
-
-
 Lint:    Readability (127 priority)
 Message: |
       17 | Representatives. Congress shall make no law respecting an establishment of
@@ -601,17 +590,6 @@ Suggest:
 Lint:    Spelling (63 priority)
 Message: |
      229 | 9. To define and punish Piracies and Felonies committed on the high Seas, and
-         |                         ^~~~~~~~ Did you mean to spell `Piracies` this way?
-Suggest:
-  - Replace with: “Piracy's”
-  - Replace with: “Papacies”
-  - Replace with: “Pirates”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-     229 | 9. To define and punish Piracies and Felonies committed on the high Seas, and
      230 | Offences against the Law of Nations;
          | ^~~~~~~~ Did you mean to spell `Offences` this way?
 Suggest:
@@ -698,17 +676,6 @@ Message: |
          | ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
      269 | Person.
          | ~~~~~~~ This sentence is 54 words long.
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-     271 | The Privilege of the Writ of Habeas Corpus shall not be suspended, unless when
-         |                              ^~~~~~ Did you mean to spell `Habeas` this way?
-Suggest:
-  - Replace with: “Haber's”
-  - Replace with: “Hale's”
-  - Replace with: “Hebe's”
 
 
 
@@ -1677,17 +1644,6 @@ Message: |
          |             ^~~~~~~~~~~ An Oxford comma is necessary here.
 Suggest:
   - Insert “,”
-
-
-
-Lint:    Spelling (63 priority)
-Message: |
-     663 | ## Article. V.
-         |             ^~ Did you mean to spell `V.` this way?
-Suggest:
-  - Replace with: “Vi”
-  - Replace with: “VA”
-  - Replace with: “Vb”
 
 
 

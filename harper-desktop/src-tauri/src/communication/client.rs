@@ -155,7 +155,10 @@ where
         }
     }
 
-    pub async fn set_ai_config(&mut self, config: crate::ai::AiConfig) -> Result<(), ProtocolError> {
+    pub async fn set_ai_config(
+        &mut self,
+        config: crate::ai::AiConfig,
+    ) -> Result<(), ProtocolError> {
         self.send_ack_request(Request::SetAiConfig { config }).await
     }
 

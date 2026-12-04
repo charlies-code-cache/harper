@@ -1,4 +1,6 @@
+use std::collections::HashMap;
 use std::num::NonZero;
+use std::sync::LazyLock;
 
 use itertools::Itertools;
 use lru::LruCache;
@@ -7,9 +9,10 @@ use smallvec::ToSmallVec;
 use super::{Lint, LintKind, Linter};
 use super::{Suggestion, informal_laughter::is_informal_laughter};
 use crate::document::Document;
+use crate::edit_distance::edit_distance;
 use crate::expr::{Filter, SequenceExpr};
 use crate::spell::{Dictionary, suggest_correct_spelling};
-use crate::{CharString, CharStringExt, Dialect, TokenStringExt, remove_lints_overlapping_expr};
+use crate::{CharString, CharStringExt, Dialect, Span, Token, remove_lints_overlapping_expr};
 
 pub struct SpellCheck<T>
 where
@@ -40,6 +43,21 @@ impl<T: Dictionary> SpellCheck<T> {
             suggestions
         }
     }
+    /// The best-ranked proper noun within two edits that shares the word's first letter.
+    fn closest_proper_noun(&self, word: &[char]) -> Option<CharString> {
+        suggest_correct_spelling(word, 200, 2, &self.dictionary)
+            .into_iter()
+            .find(|v| {
+                v.first()
+                    .zip(word.first())
+                    .is_some_and(|(a, b)| a.eq_ignore_ascii_case(b))
+                    && self.dictionary.get_word_metadata(v).is_some_and(|m| {
+                        m.is_proper_noun() && m.dialects.is_dialect_enabled(self.dialect)
+                    })
+            })
+            .map(|v| v.to_smallvec())
+    }
+
     fn uncached_suggest_correct_spelling(&self, word: &[char]) -> Vec<CharString> {
         // Back off until we find a match.
         for dist in 2..5 {
@@ -88,11 +106,377 @@ fn parenthetical_plural_s_expr() -> Filter {
     ])
 }
 
+/// Initials and short abbreviations that the dictionary only knows without their period:
+/// "K", "K's", "K.", "W.A.", "p.", "pp.", "Corp.".
+fn is_initial_or_abbreviation(word: &[char], dict: &impl Dictionary) -> bool {
+    let mut stem = word;
+    if let [rest @ .., '\'' | '’', 's'] = stem {
+        stem = rest;
+        // Possessive of a known word, including names added to the user dictionary ("Deckard's").
+        if stem.len() >= 2 && dict.contains_exact_word(stem) {
+            return true;
+        }
+    }
+    if stem.len() == 1 && stem[0].is_uppercase() {
+        return true;
+    }
+    if stem.last() != Some(&'.') {
+        return false;
+    }
+    // Dotted initials such as "W.A." or "U.S.".
+    if stem.len() >= 2
+        && stem
+            .chunks(2)
+            .all(|pair| matches!(pair, [c, '.'] if c.is_alphabetic()))
+    {
+        return true;
+    }
+    let bare = &stem[..stem.len() - 1];
+    !bare.is_empty()
+        && bare.len() <= 5
+        && bare.iter().all(|c| c.is_alphabetic())
+        && (dict.contains_exact_word(bare) || dict.contains_exact_word(bare.to_lower().as_ref()))
+}
+
+/// All-caps acronyms and course codes, which no dictionary can cover: "SCU", "CLASC119",
+/// "APIs", "URL's", "MP3". At least two capitals and no lowercase letter besides a plural "s".
+fn is_acronym(word: &[char]) -> bool {
+    let mut stem = word;
+    if let [rest @ .., '\'' | '’', 's'] | [rest @ .., 's'] = stem {
+        stem = rest;
+    }
+    stem.iter().filter(|c| c.is_uppercase()).count() >= 2
+        && stem.iter().all(|c| c.is_uppercase() || c.is_ascii_digit())
+}
+
+/// Japanese honorifics that follow a name after a hyphen ("Takahashi-san").
+const HONORIFICS: &[&str] = &[
+    "san", "chan", "kun", "sama", "senpai", "sensei", "sempai", "dono", "tan", "chama", "nee",
+    "neesan", "nii", "niisan",
+];
+
+/// True for a lowercase honorific joined to the previous word by a hyphen.
+fn is_name_honorific(word: &[char], start: usize, source: &[char]) -> bool {
+    let text: String = word.iter().collect();
+    start >= 2
+        && matches!(source[start - 1], '-' | '‐')
+        && source[start - 2].is_alphabetic()
+        && HONORIFICS.contains(&text.as_str())
+}
+
+/// True when two equal-length words differ only by one pair of swapped adjacent letters.
+fn is_transposition(a: &[char], b: &[char]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let diffs: Vec<usize> = (0..a.len())
+        .filter(|&i| !a[i].eq_ignore_ascii_case(&b[i]))
+        .collect();
+    matches!(diffs.as_slice(), [i, j] if *j == i + 1 && a[*i].eq_ignore_ascii_case(&b[*j]) && a[*j].eq_ignore_ascii_case(&b[*i]))
+}
+
+/// Proper names that no dictionary can list: "Nakamura", "Ironmouse", "O'Callaghan",
+/// "McAllister", "OffKai", "prodYakkai", "Ina'nis". A capitalized (or camel-cased) unknown word is
+/// treated as a name unless it sits right next to a dictionary word, which makes it a likely typo:
+/// one swapped pair of letters ("Thier", "Jhon") or, for longer words, any single edit ("Amrica").
+///
+/// At the start of a sentence a capital letter says nothing, so `sentence_start` counts any single
+/// edit as a typo ("Ths") and widens the check to two edits for long words ("Abandonedware").
+fn looks_like_name(word: &[char], dict: &impl Dictionary, sentence_start: bool) -> bool {
+    let mut stem = word;
+    if let [rest @ .., '\'' | '’', 's'] = stem {
+        stem = rest;
+    }
+    if stem.len() < 2
+        || !stem
+            .iter()
+            .all(|c| c.is_alphabetic() || matches!(c, '\'' | '’'))
+        || !stem.iter().any(|c| c.is_lowercase())
+    {
+        return false;
+    }
+
+    // Camel case (a capital right after a lowercase letter) or a mid-word apostrophe followed by
+    // more letters is how names and brands are spelled, not how typos happen.
+    let camel = stem
+        .windows(2)
+        .any(|w| w[0].is_lowercase() && w[1].is_uppercase());
+    let apostrophe = stem[1..stem.len() - 1]
+        .iter()
+        .any(|c| matches!(c, '\'' | '’'));
+    if camel || (apostrophe && stem[0].is_uppercase()) {
+        return true;
+    }
+
+    // Otherwise it must be plain title case: "Priya", not "PRiya" or "priya".
+    if !stem[0].is_uppercase() || stem[1..].iter().any(|c| !c.is_lowercase()) {
+        return false;
+    }
+
+    let wide = sentence_start && stem.len() >= 8;
+    let near = dict.fuzzy_match(stem, if wide { 2 } else { 1 }, 50);
+    !near.iter().any(|m| {
+        (m.edit_distance == 1
+            && (sentence_start || is_transposition(stem, m.word) || stem.len() >= 6))
+            || (wide && m.edit_distance == 2)
+    })
+}
+
+/// Strips a trailing possessive "'s", returning the stem and the suffix.
+fn split_possessive(word: &[char]) -> (&[char], &[char]) {
+    match word {
+        [.., '\'' | '’', 's'] => word.split_at(word.len() - 2),
+        _ => (word, &[]),
+    }
+}
+
+/// True when two spellings of a name are close enough that one is probably a typo of the other.
+fn names_are_close(a: &[char], b: &[char]) -> bool {
+    let min_len = a.len().min(b.len());
+    if min_len < 4 {
+        return false;
+    }
+    let dist = edit_distance(a, b);
+    dist == 1 || is_transposition(a, b) || (dist == 2 && min_len >= 7)
+}
+
+/// Unknown names can't be checked against a dictionary, but they can be checked against each
+/// other: when "Nakamura" appears twice and "Nakamrua" once, the rarer spelling is flagged. On a
+/// tie, the later spelling is flagged in favor of the first one used.
+fn inconsistent_name_lints(names: &[Span<char>], document: &Document) -> Vec<Lint> {
+    let source = document.get_source();
+    // Spelling -> (count, index of first use).
+    let mut spellings: Vec<(&[char], usize, usize)> = Vec::new();
+    for (i, span) in names.iter().enumerate() {
+        let (stem, _) = split_possessive(span.get_content(source));
+        match spellings.iter_mut().find(|(s, ..)| *s == stem) {
+            Some(entry) => entry.1 += 1,
+            None => spellings.push((stem, 1, i)),
+        }
+    }
+
+    let mut lints = Vec::new();
+    for span in names {
+        let (stem, suffix) = split_possessive(span.get_content(source));
+        let &(_, count, first) = spellings.iter().find(|(s, ..)| *s == stem).unwrap();
+        let preferred = spellings
+            .iter()
+            .filter(|(other, other_count, other_first)| {
+                *other != stem
+                    && names_are_close(stem, other)
+                    && (*other_count > count || (*other_count == count && *other_first < first))
+            })
+            .max_by_key(|(_, other_count, other_first)| (*other_count, usize::MAX - other_first));
+        let Some(&(preferred, ..)) = preferred else {
+            continue;
+        };
+        let mut replacement = preferred.to_vec();
+        replacement.extend_from_slice(suffix);
+        lints.push(Lint {
+            span: *span,
+            lint_kind: LintKind::Spelling,
+            suggestions: vec![Suggestion::ReplaceWith(replacement)],
+            message: format!(
+                "This name is spelled `{}` elsewhere in the document.",
+                preferred.iter().collect::<String>()
+            ),
+            priority: 63,
+        });
+    }
+    lints
+}
+
+/// Multi-word proper nouns from `proper_noun_rules.json` ("Los Angeles", "New South Wales"), split
+/// into words. A word that sits inside one of these phrases is corrected toward the phrase.
+static PROPER_NOUN_PHRASES: LazyLock<Vec<Vec<CharString>>> = LazyLock::new(|| {
+    #[derive(serde::Deserialize)]
+    struct Rule {
+        canonical: Vec<String>,
+    }
+    let rules: HashMap<String, Rule> =
+        serde_json::from_str(include_str!("../../proper_noun_rules.json")).unwrap();
+    let mut phrases: Vec<Vec<CharString>> = rules
+        .into_values()
+        .flat_map(|r| r.canonical)
+        .map(|p| {
+            p.split_whitespace()
+                .map(|w| w.chars().collect::<CharString>())
+                .collect::<Vec<_>>()
+        })
+        .filter(|words| words.len() > 1)
+        .collect();
+    phrases.sort();
+    phrases.dedup();
+    phrases
+});
+
+/// The words directly before (nearest first) and after a token, stopping at anything that is not
+/// a word or a space, so a phrase never spans punctuation.
+fn neighbor_words<'a>(
+    tokens: &[Token],
+    idx: usize,
+    source: &'a [char],
+    max: usize,
+) -> (Vec<&'a [char]>, Vec<&'a [char]>) {
+    let collect = |iter: &mut dyn Iterator<Item = &Token>| {
+        let mut out = Vec::new();
+        for tok in iter {
+            if matches!(tok.kind, crate::TokenKind::Space(_)) {
+                continue;
+            }
+            if !tok.kind.is_word() || out.len() == max {
+                break;
+            }
+            out.push(tok.span.get_content(source));
+        }
+        out
+    };
+    let before = collect(&mut tokens[..idx].iter().rev());
+    let after = collect(&mut tokens[idx + 1..].iter());
+    (before, after)
+}
+
+fn eq_ignore_case(a: &[char], b: &[char]) -> bool {
+    a.len() == b.len()
+        && a.iter()
+            .zip(b)
+            .all(|(x, y)| x.to_lowercase().eq(y.to_lowercase()))
+}
+
+/// The words that known multi-word proper nouns would put at `idx`, given the words around it:
+/// "Angeles" after "Los", "York" between "New" and "City".
+fn phrase_slots(tokens: &[Token], idx: usize, source: &[char]) -> Vec<&'static CharString> {
+    let (before, after) = neighbor_words(tokens, idx, source, 4);
+    let mut slots = Vec::new();
+    for phrase in PROPER_NOUN_PHRASES.iter() {
+        for (pos, target) in phrase.iter().enumerate() {
+            let prefix = &phrase[..pos];
+            let rest = &phrase[pos + 1..];
+            let fits = prefix.len() <= before.len()
+                && prefix
+                    .iter()
+                    .rev()
+                    .zip(&before)
+                    .all(|(p, b)| eq_ignore_case(p, b))
+                && rest.len() <= after.len()
+                && rest.iter().zip(&after).enumerate().all(|(i, (p, a))| {
+                    // The last word may carry a possessive: "New York's".
+                    eq_ignore_case(p, a)
+                        || (i + 1 == rest.len() && eq_ignore_case(p, split_possessive(a).0))
+                });
+            if fits {
+                slots.push(target);
+            }
+        }
+    }
+    slots
+}
+
+/// Endings that turn a place into its people or adjective: "New Yorker", "Hong Kongese".
+const DEMONYM_SUFFIXES: &[&str] = &[
+    "er", "ers", "ite", "ites", "an", "ans", "n", "ns", "ian", "ians", "ese", "ish", "i", "is",
+];
+
+/// True when the word is a phrase word plus a demonym ending ("Yorkers" after "New").
+fn is_phrase_derivative(tokens: &[Token], idx: usize, source: &[char]) -> bool {
+    let (stem, _) = split_possessive(tokens[idx].span.get_content(source));
+    let stem = stem.to_lower();
+    phrase_slots(tokens, idx, source).iter().any(|target| {
+        let target = target.to_lower();
+        stem.starts_with(&target) && {
+            let ending: String = stem[target.len()..].iter().collect();
+            DEMONYM_SUFFIXES.contains(&ending.as_str())
+        }
+    })
+}
+
+/// When the word at `idx` sits where a known multi-word proper noun would put a different word
+/// ("Los Angeas", "New Yrok City", "South Carolna"), returns that word with the original's
+/// possessive kept. `known_word` is true when the word is itself in the dictionary ("Los
+/// Angels"); then only a one-edit change counts, and inflections such as "Americans" or "Yorker"
+/// are left alone.
+fn phrase_correction(
+    tokens: &[Token],
+    idx: usize,
+    source: &[char],
+    known_word: bool,
+) -> Option<CharString> {
+    let word = tokens[idx].span.get_content(source);
+    let (stem, suffix) = split_possessive(word);
+    if stem.len() < 3 {
+        return None;
+    }
+
+    let mut best: Option<(u8, &CharString)> = None;
+    for target in phrase_slots(tokens, idx, source) {
+        if eq_ignore_case(stem, target) {
+            return None;
+        }
+        let (s, t) = (stem.to_lower(), target.to_lower());
+        let dist = edit_distance(&s, &t);
+        let close = if known_word {
+            stem[0].is_uppercase()
+                && (dist == 1 || is_transposition(stem, target))
+                && !s.starts_with(&t)
+                && !t.starts_with(&s)
+        } else {
+            dist <= 2 || is_transposition(stem, target) || (dist == 3 && stem.len() >= 8)
+        };
+        if close && best.is_none_or(|(d, _)| dist < d) {
+            best = Some((dist, target));
+        }
+    }
+
+    let (_, target) = best?;
+    let mut fix: CharString = target.clone();
+    if stem.iter().all(|c| !c.is_alphabetic() || c.is_uppercase()) {
+        fix = fix.iter().flat_map(|c| c.to_uppercase()).collect();
+    }
+    fix.extend_from_slice(suffix);
+    Some(fix)
+}
+
+/// True when the token at `idx` opens a sentence, line, or heading, where capitalization says
+/// nothing about whether a word is a proper noun.
+fn starts_sentence(tokens: &[Token], idx: usize) -> bool {
+    for tok in tokens[..idx].iter().rev() {
+        match &tok.kind {
+            crate::TokenKind::Space(_) => continue,
+            k if k.is_quote() || k.is_open_round() => continue,
+            k => {
+                return k.is_sentence_terminator()
+                    || matches!(
+                        k,
+                        crate::TokenKind::Newline(_)
+                            | crate::TokenKind::HeadingStart
+                            | crate::TokenKind::Unlintable
+                    )
+                    || matches!(k, crate::TokenKind::Punctuation(crate::Punctuation::Colon));
+            }
+        }
+    }
+    true
+}
+
 impl<T: Dictionary> Linter for SpellCheck<T> {
     fn lint(&mut self, document: &Document) -> Vec<Lint> {
         let mut lints = Vec::new();
+        let mut names = Vec::new();
 
-        for word in document.iter_words() {
+        let tokens = document.get_tokens();
+        let source = document.get_source();
+        let mid_sentence_words: std::collections::HashSet<&[char]> = tokens
+            .iter()
+            .enumerate()
+            .filter(|(i, t)| t.kind.is_word() && !starts_sentence(tokens, *i))
+            .map(|(_, t)| split_possessive(t.span.get_content(source)).0)
+            .filter(|w| w.first().is_some_and(|c| c.is_uppercase()))
+            .collect();
+
+        for (idx, word) in tokens.iter().enumerate() {
+            if !word.kind.is_word() {
+                continue;
+            }
             let word_chars = document.get_span_content(&word.span);
 
             if is_informal_laughter(word_chars) {
@@ -109,10 +493,73 @@ impl<T: Dictionary> Linter for SpellCheck<T> {
                         .dictionary
                         .contains_exact_word(word_chars.normalized().to_lower().as_ref()))
             {
+                // A real word can still be wrong inside a known proper noun: "Los Angels".
+                if let Some(fix) = phrase_correction(tokens, idx, source, true) {
+                    lints.push(Lint {
+                        span: word.span,
+                        lint_kind: LintKind::Spelling,
+                        message: format!(
+                            "Did you mean `{}`, as in the proper noun?",
+                            fix.iter().collect::<String>()
+                        ),
+                        suggestions: vec![Suggestion::ReplaceWith(fix.to_vec())],
+                        priority: 63,
+                    });
+                }
                 continue;
             };
 
+            if is_initial_or_abbreviation(word_chars, &self.dictionary)
+                || is_acronym(word_chars)
+                || is_name_honorific(word_chars, word.span.start, document.get_source())
+            {
+                continue;
+            }
+
+            if is_phrase_derivative(tokens, idx, source) {
+                continue;
+            }
+
+            let phrase_fix = phrase_correction(tokens, idx, source, false);
+
+            // A capitalized word also used mid-sentence elsewhere is capitalized on purpose.
+            // So is the first word of a multi-word name ("Priya Ramaswamy said...").
+            let (_, next) = neighbor_words(tokens, idx, source, 1);
+            let starts_full_name = next
+                .first()
+                .is_some_and(|w| w.first().is_some_and(|c| c.is_uppercase()));
+            let sentence_start = starts_sentence(tokens, idx)
+                && !starts_full_name
+                && !mid_sentence_words.contains(split_possessive(word_chars).0);
+            if phrase_fix.is_none() && looks_like_name(word_chars, &self.dictionary, sentence_start)
+            {
+                names.push(word.span);
+                continue;
+            }
+
             let mut possibilities = self.suggest_correct_spelling(word_chars);
+
+            // Context beats raw edit distance: the word that completes a known proper noun goes
+            // first ("Los Angeas" -> "Angeles", not "Angels"). Otherwise, a capitalized word in
+            // the middle of a sentence is probably a name, so the closest proper noun goes first.
+            let preferred = phrase_fix.or_else(|| {
+                if !word_chars[0].is_uppercase() || starts_sentence(tokens, idx) {
+                    return None;
+                }
+                let noun = self.closest_proper_noun(word_chars)?;
+                let lower = word_chars.to_lower();
+                let dist = |w: &[char]| edit_distance(&lower, &w.to_lower());
+                // A swapped pair ("Thier" -> "Their") or a strictly closer common word still wins.
+                let beaten = possibilities
+                    .iter()
+                    .any(|p| is_transposition(word_chars, p) || dist(p) < dist(&noun));
+                (!beaten).then_some(noun)
+            });
+            if let Some(preferred) = preferred {
+                possibilities.retain(|p| !eq_ignore_case(p, &preferred));
+                possibilities.insert(0, preferred);
+                possibilities.truncate(Self::MAX_SUGGESTIONS);
+            }
 
             // If the misspelled word is capitalized, capitalize the results too.
             if let Some(mis_f) = word_chars.first()
@@ -158,6 +605,8 @@ impl<T: Dictionary> Linter for SpellCheck<T> {
             })
         }
 
+        lints.extend(inconsistent_name_lints(&names, document));
+
         remove_lints_overlapping_expr(&parenthetical_plural_s_expr(), document, &mut lints);
 
         lints
@@ -192,6 +641,114 @@ mod tests {
     );
 
     // Capitalization tests
+
+    #[test]
+    fn allows_initials_and_page_abbreviations() {
+        assert_no_lints(
+            "Senior, W.A. (1996) says it (p. 7) and later (pp. 8-9). K's apartment belongs to K.",
+            SpellCheck::new(FstDictionary::curated(), Dialect::American),
+        );
+    }
+
+    #[test]
+    fn allows_all_caps_acronyms() {
+        assert_no_lints(
+            "Notes for SCU CLASC119 and the CLASC department; two APIs, one URL's MP3 from QXZT.",
+            SpellCheck::new(FstDictionary::curated(), Dialect::American),
+        );
+    }
+
+    #[test]
+    fn still_flags_mixed_case_typos() {
+        assert_lint_count(
+            "This is a mispeled word.",
+            SpellCheck::new(FstDictionary::curated(), Dialect::American),
+            1,
+        );
+    }
+
+    fn first_suggestion(text: &str) -> Vec<String> {
+        let mut linter = SpellCheck::new(FstDictionary::curated(), Dialect::American);
+        linter
+            .lint(&Document::new_markdown_default_curated(text))
+            .into_iter()
+            .map(|l| match l.suggestions.first() {
+                Some(crate::linting::Suggestion::ReplaceWith(w)) => w.iter().collect(),
+                _ => String::new(),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn allows_unknown_names() {
+        assert_no_lints(
+            "I met Aiden Nakamura, Priya Ramaswamy, Siobhan O'Callaghan, and Xochitl McAllister at OffKai. Ironmouse and Ninomae Ina'nis streamed with Takahashi-san for prodYakkai and Nijisanji.",
+            SpellCheck::new(FstDictionary::curated(), Dialect::American),
+        );
+    }
+
+    #[test]
+    fn allows_full_name_at_sentence_start() {
+        assert_no_lints(
+            "Priya Ramaswamy and Aiden Nakamura flew in.",
+            SpellCheck::new(FstDictionary::curated(), Dialect::American),
+        );
+    }
+
+    #[test]
+    fn flags_typos_of_known_names() {
+        assert_eq!(
+            first_suggestion("We drove from Califronia to see Jhon."),
+            vec!["California", "John"]
+        );
+    }
+
+    #[test]
+    fn flags_inconsistent_unknown_name() {
+        assert_eq!(
+            first_suggestion(
+                "Nakamura wrote first. Nakamrua followed up, and Nakamura's reply came later."
+            ),
+            vec!["Nakamura"]
+        );
+    }
+
+    #[test]
+    fn corrects_toward_multi_word_proper_noun() {
+        assert_eq!(
+            first_suggestion("It is set in Los Angeas. We flew from Los Angels to New Yrok City."),
+            vec!["Angeles", "Angeles", "York"]
+        );
+    }
+
+    #[test]
+    fn allows_phrase_demonyms() {
+        assert_no_lints(
+            "New Yorkers and North Americans liked it.",
+            SpellCheck::new(FstDictionary::curated(), Dialect::American),
+        );
+    }
+
+    #[test]
+    fn letter_swap_beats_proper_noun() {
+        assert_eq!(
+            first_suggestion("Then we met Thier friend and said Teh word."),
+            vec!["Their", "The"]
+        );
+    }
+
+    #[test]
+    fn allows_possessive_of_user_dictionary_word() {
+        let mut user = MutableDictionary::new();
+        user.append_word_str("Deckard", Default::default());
+        let mut merged = MergedDictionary::new();
+        merged.add_dictionary(FstDictionary::curated());
+        merged.add_dictionary(std::sync::Arc::new(user));
+        assert_no_lints(
+            "We saw Deckard's gun.",
+            SpellCheck::new(merged, Dialect::American),
+        );
+    }
 
     #[test]
     fn america_capitalized() {

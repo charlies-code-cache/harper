@@ -157,7 +157,12 @@ export function changeClusters(before: string, after: string): Cluster[] {
 			ins = ins.slice(1);
 			cFrom++;
 		}
-		while (del.length > 0 && ins.length > 0 && /\s/.test(del.at(-1)!) && del.at(-1) === ins.at(-1)) {
+		while (
+			del.length > 0 &&
+			ins.length > 0 &&
+			/\s/.test(del.at(-1)!) &&
+			del.at(-1) === ins.at(-1)
+		) {
 			del = del.slice(0, -1);
 			ins = ins.slice(0, -1);
 		}
@@ -192,7 +197,11 @@ export function changeClusters(before: string, after: string): Cluster[] {
 }
 
 /** A few words of context on each side of an edit, for a compact card. */
-export function clusterContext(text: string, c: Cluster, words = 3): { lead: string; trail: string } {
+export function clusterContext(
+	text: string,
+	c: Cluster,
+	words = 3,
+): { lead: string; trail: string } {
 	let start = c.from;
 	let count = 0;
 	while (start > 0 && count < words) {
@@ -209,4 +218,29 @@ export function clusterContext(text: string, c: Cluster, words = 3): { lead: str
 	const lead = (start > 0 ? '...' : '') + text.slice(start, c.from);
 	const trail = text.slice(c.to, end) + (end < text.length ? '...' : '');
 	return { lead, trail };
+}
+
+/** `text` with only the given edits applied, leaving every other change in the rewrite out. */
+export function applyClusters(text: string, clusters: Cluster[]): string {
+	let out = '';
+	let pos = 0;
+	for (const c of [...clusters].sort((a, b) => a.from - b.from)) {
+		out += text.slice(pos, c.from) + c.after;
+		pos = c.to;
+	}
+	return out + text.slice(pos);
+}
+
+function wordCount(s: string): number {
+	return s.trim().split(/\s+/).filter(Boolean).length;
+}
+
+/**
+ * True for one short edit (a word or a few), which reads fine with a little context around it.
+ * Anything larger is shown inside its whole sentence, the way Grammarly shows "Improve your text".
+ */
+export function isSmallEdit(clusters: Cluster[]): boolean {
+	return (
+		clusters.length === 1 && wordCount(clusters[0].before) <= 3 && wordCount(clusters[0].after) <= 3
+	);
 }
