@@ -41,7 +41,7 @@ test('Reconnects the popup host before opening the popover', async ({ page }) =>
 
 	const opened = await openHarperPopupFromEditorPointerDown(page, editor);
 	expect(opened).toBe(true);
-	await expect(page.getByTitle('Click to replace "an" with "a"')).toBeVisible();
+	await expect(page.getByTitle('Replace with “a”')).toBeVisible();
 
 	const errors = [...pageErrors, ...consoleErrors].join('\n');
 	expect(errors).not.toContain("Failed to execute 'showPopover'");

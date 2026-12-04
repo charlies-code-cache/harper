@@ -27,7 +27,7 @@ test('Keeps the textarea typable after opening a suggestion with a click', async
 	await replaceEditorContent(editor, 'This word is misspellled.');
 
 	expect(await clickHarperHighlight(page)).toBe(true);
-	await page.locator('.harper-container').waitFor({ state: 'visible' });
+	await page.locator('.harper-card').waitFor({ state: 'visible' });
 	await assertLocatorIsFocused(page, editor);
 
 	const valueBeforeDelete = await editor.inputValue();
@@ -35,7 +35,7 @@ test('Keeps the textarea typable after opening a suggestion with a click', async
 	expect(await editor.inputValue()).not.toBe(valueBeforeDelete);
 });
 
-test('Focuses suggestions when opening the popup with the activation key', async ({
+test('Opens and applies suggestions with the Obsidian-style keyboard commands', async ({
 	browserName,
 	context,
 	page,
@@ -45,34 +45,51 @@ test('Focuses suggestions when opening the popup with the activation key', async
 		'Firefox MV3 background context is not exposed reliably in playwright-webextext.',
 	);
 	const background = await getBackground(context);
-	await background.evaluate(() => chrome.storage.local.set({ activationKey: 'shift' }));
+	await background.evaluate(() =>
+		chrome.storage.local.set({
+			commandHotkeys: {
+				next: { modifiers: ['Alt'], key: 'N' },
+				apply1: { modifiers: ['Alt'], key: '1' },
+				dismiss: { modifiers: ['Alt'], key: 'D' },
+			},
+		}),
+	);
 	await page.goto(TEST_PAGE_URL);
 
 	const editor = getTextarea(page);
 	await replaceEditorContent(editor, 'This is an test.');
 	await page.locator('#harper-highlight').waitFor({ state: 'visible' });
 
-	await page.keyboard.press('Shift');
-	await page.waitForTimeout(50);
-	await page.keyboard.press('Shift');
-
-	const firstSuggestion = page.getByTitle('Click to replace "an" with "a"');
-	await firstSuggestion.waitFor({ state: 'visible' });
-	// The row lives in the popup's shadow root, so `:focus` also matches its host.
-	await expect(firstSuggestion).toBeFocused();
-
-	await page.keyboard.press('Escape');
-	await page.locator('.harper-container').waitFor({ state: 'hidden' });
+	await page.keyboard.press('Alt+KeyN');
+	await page.locator('.harper-card').waitFor({ state: 'visible' });
 	await assertLocatorIsFocused(page, editor);
 
-	await page.keyboard.press('Shift');
-	await page.waitForTimeout(50);
-	await page.keyboard.press('Shift');
-	await firstSuggestion.waitFor({ state: 'visible' });
-	await expect(firstSuggestion).toBeFocused();
+	await page.keyboard.press('Alt+KeyD');
+	await page.locator('.harper-card').waitFor({ state: 'hidden' });
 
-	await page.keyboard.press('Enter');
+	await page.keyboard.press('Alt+KeyN');
+	await page.locator('.harper-card').waitFor({ state: 'visible' });
+	await page.keyboard.press('Alt+Digit1');
 	await expect(editor).toHaveValue('This is a test.');
+});
+
+test('Opens suggestions after hovering a highlight and closes them on leaving', async ({
+	page,
+}) => {
+	await page.goto(TEST_PAGE_URL);
+
+	const editor = getTextarea(page);
+	await replaceEditorContent(editor, 'This is an test.');
+	const highlight = page.locator('#harper-highlight').first();
+	await highlight.waitFor({ state: 'visible' });
+	const box = (await highlight.boundingBox())!;
+
+	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+	await page.locator('.harper-card').waitFor({ state: 'visible' });
+	await expect(page.locator('.harper-card')).toContainText('Ignore Diagnostic');
+
+	await page.mouse.move(box.x + box.width / 2, box.y + 300);
+	await page.locator('.harper-card').waitFor({ state: 'hidden' });
 });
 
 test('Dismisses a click-opened popup when clicking outside its highlight', async ({ page }) => {
@@ -82,11 +99,11 @@ test('Dismisses a click-opened popup when clicking outside its highlight', async
 	await replaceEditorContent(editor, 'This word is misspellled.');
 
 	expect(await clickHarperHighlight(page)).toBe(true);
-	await page.locator('.harper-container').waitFor({ state: 'visible' });
+	await page.locator('.harper-card').waitFor({ state: 'visible' });
 
 	await editor.click({ position: { x: 2, y: 2 } });
 
-	await page.locator('.harper-container').waitFor({ state: 'hidden' });
+	await page.locator('.harper-card').waitFor({ state: 'hidden' });
 	await assertLocatorIsFocused(page, editor);
 });
 
@@ -246,11 +263,11 @@ test('Can dismiss with escape key', async ({ page }) => {
 
 	await clickHarperHighlight(page);
 
-	await page.locator('.harper-container').waitFor({ state: 'visible' });
+	await page.locator('.harper-card').waitFor({ state: 'visible' });
 
 	await page.keyboard.press('Escape');
 
-	await page.locator('.harper-container').waitFor({ state: 'hidden' });
+	await page.locator('.harper-card').waitFor({ state: 'hidden' });
 
 	await assertLocatorIsFocused(page, editor);
 });

@@ -31,10 +31,6 @@ const GOOGLE_DOCS_SOFT_BREAKS = /\u000b/gu;
 // biome-ignore lint/suspicious/noControlCharactersInRegex: Native control characters cannot own visible source geometry.
 const GOOGLE_DOCS_CONTROL_CHARACTERS = /[\u0000-\u001f]/u;
 
-type LayoutRefreshFramework = LintFramework & {
-	refreshLayout?: () => void;
-};
-
 type GoogleDocsRectSegment = {
 	rectNode: SVGRectElement;
 	page: Element | null;
@@ -132,12 +128,14 @@ export function createGoogleDocsBridgeSync(fw: LintFramework): () => Promise<voi
 		window.__harperGoogleDocsBridgeClient = bridgeClient;
 
 		bridgeClient.onTextUpdated(() => {
+			// Typing happens in Docs' iframe, so tell the framework an edit happened for the delay.
+			fw.noteInput();
 			void syncGoogleDocsBridge();
 		});
 
 		bridgeClient.onLayoutChanged((reason) => {
 			if (!GOOGLE_DOCS_IGNORED_LAYOUT_REASONS.has(reason)) {
-				(fw as LayoutRefreshFramework).refreshLayout?.();
+				fw.refreshLayout();
 			}
 		});
 	}
@@ -749,10 +747,18 @@ export function createGoogleDocsBridgeSync(fw: LintFramework): () => Promise<voi
 					prefix = (node.textContent ?? '') + prefix;
 				for (let node = last.nextSibling; node != null; node = node.nextSibling)
 					suffix += node.textContent ?? '';
+				// Add only the newlines that are missing, so a line break that is already there
+				// becomes a paragraph break instead of an extra blank line.
 				if (prefix.length > 0 && !/\n[^\S\n]*\n\s*$/u.test(prefix))
-					fragment.insertBefore(document.createTextNode('\n\n'), first);
+					fragment.insertBefore(
+						document.createTextNode(/\n[^\S\n]*$/u.test(prefix) ? '\n' : '\n\n'),
+						first,
+					);
 				if (suffix.length > 0 && !/^\s*\n[^\S\n]*\n/u.test(suffix))
-					fragment.insertBefore(document.createTextNode('\n\n'), last.nextSibling);
+					fragment.insertBefore(
+						document.createTextNode(/^[^\S\n]*\n/u.test(suffix) ? '\n' : '\n\n'),
+						last.nextSibling,
+					);
 			}
 			const offsets = new Map<Node, number>();
 			let offset = 0;

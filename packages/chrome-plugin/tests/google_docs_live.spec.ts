@@ -212,7 +212,7 @@ test.describe('Google Docs live regressions', () => {
 
 		const opened = await clickHarperHighlight(page);
 		expect(opened).toBe(true);
-		await page.getByTitle('Click to replace "an" with "a"').click();
+		await page.getByTitle('Replace with “a”').click();
 
 		await expect
 			.poll(() => getGoogleDocsAnnotatedText(page), { timeout: 20000 })
@@ -248,7 +248,7 @@ test.describe('Google Docs live regressions', () => {
 
 		const opened = await clickHarperHighlight(page);
 		expect(opened).toBe(true);
-		await page.getByTitle('Click to replace "an" with "a"').click();
+		await page.getByTitle('Replace with “a”').click();
 
 		await expect
 			.poll(() => getGoogleDocsAnnotatedText(page), { timeout: 20000 })
@@ -275,7 +275,7 @@ test.describe('Google Docs live regressions', () => {
 		await expect
 			.poll(() => getGoogleDocsBridgeText(page), { timeout: 20000 })
 			.toBe(
-				'This paragraph stays sentence case.\n● This list item should stay sentence case\n● Another list item should stay sentence case',
+				'This paragraph stays sentence case.\n\n● This list item should stay sentence case\n● Another list item should stay sentence case',
 			);
 		await expect.poll(() => getGoogleDocsHighlightCount(page), { timeout: 15000 }).toBe(0);
 	});

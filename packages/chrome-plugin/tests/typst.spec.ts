@@ -34,7 +34,7 @@ test('Typst CodeMirror editor can apply a suggestion', async ({ page }) => {
 	await waitForHighlightsToSettle(page);
 
 	expect(await clickHarperHighlight(page)).toBe(true);
-	await page.getByTitle('Click to replace "an" with "a"').click();
+	await page.getByTitle('Replace with “a”').click();
 
 	await expect(editor).toContainText('This is a test');
 });
@@ -54,7 +54,7 @@ for (const blankLines of [1, 3, 5]) {
 		await waitForHighlightsToSettle(page);
 
 		expect(await clickHarperHighlight(page)).toBe(true);
-		await page.getByTitle('Click to replace "an" with "a"').click();
+		await page.getByTitle('Replace with “a”').click();
 
 		await expect(editor).toContainText('This is correct.');
 		await expect(editor).toContainText('This is a test');
@@ -73,7 +73,7 @@ test('Typst CodeMirror handles multiline suggestions distinctly', async ({ page 
 	await waitForHighlightsToSettle(page);
 	const initialHighlightCount = 2;
 	expect(await clickHarperHighlight(page)).toBe(true);
-	await page.getByTitle('Click to replace "an" with "a"').click();
+	await page.getByTitle('Replace with “a”').click();
 
 	const editorText = await editor.innerText();
 	expect((editorText.match(/an test/g) ?? []).length).toBe(1);

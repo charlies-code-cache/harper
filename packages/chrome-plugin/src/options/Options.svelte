@@ -6,15 +6,33 @@ import {
 	type StructuredLintConfig,
 	type StructuredLintSetting,
 } from 'harper.js';
+import { type CommandHotkeys, type LintCommand, modifierLabel } from 'lint-framework';
 import { tick } from 'svelte';
 import logo from '/logo.png';
 import ProtocolClient from '../ProtocolClient';
-import type { DomainStatus, Hotkey, Modifier, WeirpackMeta } from '../protocol';
-import { ActivationKey } from '../protocol';
+import type { DomainStatus, Hotkey, WeirpackMeta } from '../protocol';
+import { getUiSettings, setUiSetting } from '../uiSettings';
+import HotkeyPicker from './HotkeyPicker.svelte';
+import OnOffToggle from './OnOffToggle.svelte';
 import StructuredRuleSettings from './StructuredRuleSettings.svelte';
 import AiSettings from './AiSettings.svelte';
 import DesktopSync from './DesktopSync.svelte';
 import SiteAccessBanner from '../SiteAccessBanner.svelte';
+
+/** The Obsidian plugin's commands, in its command palette order. */
+const COMMANDS: { id: LintCommand; label: string }[] = [
+	{ id: 'toggleAutoLint', label: 'Toggle automatic grammar checking' },
+	{ id: 'toggleSidebar', label: 'Toggle spellcheck sidebar' },
+	{ id: 'ignoreAll', label: 'Ignore all errors in the open file' },
+	{ id: 'next', label: 'Jump to next suggestion' },
+	{ id: 'previous', label: 'Jump to previous suggestion' },
+	{ id: 'apply1', label: 'Apply suggestion #1' },
+	{ id: 'apply2', label: 'Apply suggestion #2' },
+	{ id: 'apply3', label: 'Apply suggestion #3' },
+	{ id: 'addToDictionary', label: 'Add current word to dictionary' },
+	{ id: 'ignore', label: 'Ignore focused diagnostic' },
+	{ id: 'dismiss', label: 'Dismiss focused suggestion tooltip' },
+];
 
 let loaded = $state(false);
 let clearingIgnoredSuggestions = $state(false);
@@ -50,10 +68,23 @@ let searchQueryLower = $derived(searchQuery.toLowerCase());
 let expandedGroups: Record<string, boolean> = $state({});
 let dialect = $state(Dialect.American);
 let isolateEnglish = $state(false);
-let openSuggestionsOnHover = $state(false);
+let openSuggestionsOnHover = $state(true);
+let useWebStyleLints = $state(false);
+let lintEnabled = $state(true);
+let showErrorPanel = $state(true);
+let regexMask = $state('');
+let commandHotkeys: CommandHotkeys = $state({});
+let maskError = $derived.by(() => {
+	try {
+		new RegExp(regexMask);
+		return '';
+	} catch {
+		return 'This is not a valid regular expression, so nothing is masked.';
+	}
+});
 let delay = $state(0);
 let delayLoaded = $state(false);
-let defaultEnabled = $state(false);
+let defaultEnabled = $state(true);
 let configuredDomains: DomainStatus[] = $state([]);
 let siteSearch = $state('');
 let siteSearchLower = $derived(siteSearch.trim().toLowerCase());
@@ -71,10 +102,8 @@ $effect(() => {
 		sitePreferencesOpen = true;
 	}
 });
-let activationKey: ActivationKey = $state(ActivationKey.Off);
 let userDict = $state('');
-let hotkey: Hotkey = $state({ modifiers: ['Ctrl'], key: 'E' });
-let buttonText = $state('');
+let hotkey: Hotkey = $state({ modifiers: [], key: '' });
 let anyRulesEnabled = $derived(Object.values(lintConfig ?? {}).some((value) => value !== false));
 let totalRules = $derived(Object.keys(lintConfig ?? {}).length);
 let customizedRules = $derived(
@@ -109,17 +138,51 @@ $effect(() => {
 
 $effect(() => {
 	if (!loaded) return;
-	ProtocolClient.setActivationKey(activationKey);
-});
-
-$effect(() => {
-	if (!loaded) return;
 	ProtocolClient.setUserDictionary(stringToDict(userDict));
 });
 
 $effect(() => {
 	if (!loaded) return;
 	ProtocolClient.setOpenSuggestionsOnHover(openSuggestionsOnHover);
+});
+
+$effect(() => {
+	if (!loaded) return;
+	void setUiSetting('useWebStyleLints', useWebStyleLints);
+});
+
+$effect(() => {
+	if (!loaded) return;
+	void setUiSetting('lintEnabled', lintEnabled);
+});
+
+$effect(() => {
+	if (!loaded) return;
+	void setUiSetting('showErrorPanel', showErrorPanel);
+});
+
+$effect(() => {
+	if (!loaded) return;
+	void setUiSetting('regexMask', regexMask);
+});
+
+function setCommandHotkey(command: LintCommand, hotkey: Hotkey | undefined) {
+	const next = { ...$state.snapshot(commandHotkeys) };
+	if (hotkey) next[command] = hotkey;
+	else delete next[command];
+	commandHotkeys = next;
+	void setUiSetting('commandHotkeys', next);
+	statusMessage = hotkey
+		? `Hotkey set to ${[...hotkey.modifiers.map(modifierLabel), hotkey.key].join(' + ')}.`
+		: 'Hotkey cleared.';
+}
+
+getUiSettings().then((ui) => {
+	lintEnabled = ui.lintEnabled;
+	useWebStyleLints = ui.useWebStyleLints;
+	showErrorPanel = ui.showErrorPanel;
+	regexMask = ui.regexMask;
+	commandHotkeys = ui.commandHotkeys;
 });
 
 // Load all initial state before displaying settings to prevent flash of defaults
@@ -132,7 +195,6 @@ Promise.all([
 	ProtocolClient.getDelay(),
 	ProtocolClient.getOpenSuggestionsOnHover(),
 	ProtocolClient.getDefaultEnabled(),
-	ProtocolClient.getActivationKey(),
 	ProtocolClient.getHotkey(),
 	ProtocolClient.getUserDictionary(),
 	ProtocolClient.getWeirpacks(),
@@ -146,7 +208,6 @@ Promise.all([
 		nextDelay,
 		nextOpenSuggestionsOnHover,
 		nextDefaultEnabled,
-		nextActivationKey,
 		nextHotkey,
 		nextUserDict,
 		nextWeirpacks,
@@ -160,12 +221,10 @@ Promise.all([
 		openSuggestionsOnHover = nextOpenSuggestionsOnHover;
 		delayLoaded = true;
 		defaultEnabled = nextDefaultEnabled;
-		activationKey = nextActivationKey;
 		hotkey = {
 			modifiers: [...nextHotkey.modifiers],
 			key: nextHotkey.key,
 		};
-		buttonText = `${nextHotkey.modifiers.join('+')} + ${nextHotkey.key.toUpperCase()}`;
 		userDict = dictToString(nextUserDict.toSorted());
 		weirpacks = nextWeirpacks.toSorted((a, b) => b.installedAt.localeCompare(a.installedAt));
 
@@ -423,70 +482,13 @@ async function resetAllToDefaults(): Promise<void> {
 	}
 }
 
-let isCapturingHotkey = $state(false);
-let stopHotkeyCapture: (() => void) | null = null;
-
-function formatHotkey(value: Hotkey): string {
-	const key = value.key.length === 1 ? value.key.toUpperCase() : value.key;
-	return `${value.modifiers.join('+')} + ${key}`;
-}
-
-function cancelHotkeyCapture() {
-	stopHotkeyCapture?.();
-	stopHotkeyCapture = null;
-	isCapturingHotkey = false;
-	buttonText = formatHotkey(hotkey);
-	statusMessage = 'Hotkey change cancelled.';
-}
-
-function startHotkeyCapture() {
-	isCapturingHotkey = true;
-	buttonText = 'Listening...';
-	statusMessage = 'Press the new key combination, or Escape to cancel.';
-
-	const handleKeydown = (event: KeyboardEvent) => {
-		// Never trap keyboard users: Escape cancels, a plain Tab moves on.
-		if (event.key === 'Escape') {
-			event.preventDefault();
-			cancelHotkeyCapture();
-			return;
-		}
-		if (event.key === 'Tab' && !event.ctrlKey && !event.altKey) {
-			cancelHotkeyCapture();
-			return;
-		}
-
-		event.preventDefault();
-
-		const modifiers: Modifier[] = [];
-		if (event.ctrlKey) modifiers.push('Ctrl');
-		if (event.shiftKey) modifiers.push('Shift');
-		if (event.altKey) modifiers.push('Alt');
-
-		let key = event.key;
-
-		if (key !== 'Control' && key !== 'Shift' && key !== 'Alt') {
-			if (modifiers.length === 0) {
-				return;
-			}
-			const formattedKey = key.length === 1 ? key.toUpperCase() : key;
-			buttonText = `${modifiers.join('+')} + ${formattedKey}`;
-			const newHotkey = {
-				modifiers: [...modifiers],
-				key: formattedKey,
-			};
-
-			hotkey = newHotkey;
-			ProtocolClient.setHotkey(newHotkey);
-			window.removeEventListener('keydown', handleKeydown);
-			stopHotkeyCapture = null;
-			isCapturingHotkey = false;
-			statusMessage = `Hotkey set to ${buttonText}.`;
-		}
-	};
-
-	window.addEventListener('keydown', handleKeydown);
-	stopHotkeyCapture = () => window.removeEventListener('keydown', handleKeydown);
+/** The Apply Last Suggestion hotkey starts unassigned (an empty key), like every Obsidian command. */
+function setApplyHotkey(next: Hotkey | undefined) {
+	hotkey = next ?? { modifiers: [], key: '' };
+	ProtocolClient.setHotkey(hotkey);
+	statusMessage = next
+		? `Hotkey set to ${[...next.modifiers.map(modifierLabel), next.key].join(' + ')}.`
+		: 'Hotkey cleared.';
 }
 
 async function refreshWeirpacks() {
@@ -637,6 +639,15 @@ async function removeWeirpack(id: string) {
                   <option value={Dialect.Canadian}>Canadian English</option>
                   <option value={Dialect.Indian}>Indian English</option>
                 </Select>
+              </div>
+
+              <!-- Activate Harper (Obsidian setting) -->
+              <div class="flex items-center justify-between gap-4 py-3.5">
+                <div class="flex flex-col">
+                  <h3 id="activate-label" class="text-base font-semibold">Activate Harper</h3>
+                  <p id="activate-desc" class="text-xs text-gray-600 dark:text-[#d1d5db]!">Enable or disable Harper with this option.</p>
+                </div>
+                <OnOffToggle bind:value={lintEnabled} labelledby="activate-label" describedby="activate-desc" />
               </div>
 
               <!-- Ignore Non-English Text -->
@@ -829,7 +840,7 @@ async function removeWeirpack(id: string) {
               <div class="flex items-center justify-between gap-4 py-3.5">
                 <div class="flex flex-col">
                   <h3 id="hover-label" class="text-base font-semibold">Open suggestions on hover</h3>
-                  <p id="hover-desc" class="text-xs text-gray-600 dark:text-[#d1d5db]!">Open suggestions after hovering over an underlined error for 200 ms. Reload open pages after changing this setting. Click and keyboard activation remain available.</p>
+                  <p id="hover-desc" class="text-xs text-gray-600 dark:text-[#d1d5db]!">Open suggestions after resting the pointer on an underlined error, as in Obsidian. Clicking an error always opens them.</p>
                 </div>
 
                 <div class="h-9 w-48 shrink-0 rounded-lg border border-gray-200 p-1 dark:border-slate-700 dark:bg-slate-900">
@@ -865,22 +876,56 @@ async function removeWeirpack(id: string) {
                 </div>
               </div>
 
-              <!-- Activation Key -->
+              <!-- Web-style lints (Obsidian setting) -->
               <div class="flex items-center justify-between gap-4 py-3.5">
                 <div class="flex flex-col">
-                  <h3 id="activation-label" class="text-base font-semibold">Activation Key</h3>
-                  <p id="activation-desc" class="text-xs text-gray-600 dark:text-[#d1d5db]!">Requires a quick double-press before activating highlights.</p>
+                  <h3 id="web-style-label" class="text-base font-semibold">Use Web-Style Lints</h3>
+                  <p id="web-style-desc" class="text-xs text-gray-600 dark:text-[#d1d5db]!">Use a straight underline with a background color instead of the default squiggly underline.</p>
                 </div>
-                <Select
-                  size="sm"
-                  class="h-9 w-48 shrink-0 outline-none! focus:border-primary! focus:ring-0! focus-visible:ring-2! focus-visible:ring-primary!"
-                  bind:value={activationKey}
-              aria-labelledby="activation-label" aria-describedby="activation-desc"
-                >
-                  <option value={ActivationKey.Shift}>Double Shift</option>
-                  <option value={ActivationKey.Control}>Double Control</option>
-                  <option value={ActivationKey.Off}>Off</option>
-                </Select>
+                <OnOffToggle bind:value={useWebStyleLints} labelledby="web-style-label" describedby="web-style-desc" />
+              </div>
+
+              <!-- Error panel button -->
+              <div class="flex items-center justify-between gap-4 py-3.5">
+                <div class="flex flex-col">
+                  <h3 id="error-panel-label" class="text-base font-semibold">Error Panel Button</h3>
+                  <p id="error-panel-desc" class="text-xs text-gray-600 dark:text-[#d1d5db]!">Show a button in the corner of the page that opens a list of every suggestion.</p>
+                </div>
+                <OnOffToggle bind:value={showErrorPanel} labelledby="error-panel-label" describedby="error-panel-desc" />
+              </div>
+
+              <!-- Mask (Obsidian setting) -->
+              <div class="flex flex-col gap-2 py-3.5">
+                <h3 id="mask-label" class="text-base font-semibold">Mask</h3>
+                <p id="mask-desc" class="text-xs text-gray-600 dark:text-[#d1d5db]!">Hide certain text from Harper's pedantic gaze with a regular expression. Follows the standard Rust syntax.</p>
+                <Input
+                  bind:value={regexMask}
+                  aria-labelledby="mask-label"
+                  aria-describedby="mask-desc"
+                  autocomplete="off"
+                  spellcheck="false"
+                  class="h-9 font-mono text-sm dark:text-white! outline-none! focus:border-primary! focus:ring-0! focus-visible:ring-2! focus-visible:ring-primary!"
+                />
+                {#if maskError}
+                  <p class="text-xs text-red-600 dark:text-red-400!" role="alert">{maskError}</p>
+                {/if}
+              </div>
+
+              <!-- Keyboard commands (Obsidian command palette) -->
+              <div class="flex flex-col gap-1 py-3.5">
+                <h3 class="text-base font-semibold">Keyboard Commands</h3>
+                <p class="text-xs text-gray-600 dark:text-[#d1d5db]!">The Obsidian plugin's commands. Each starts unassigned; set a key combination to use one. The jump commands open the suggestions for the next or previous error.</p>
+                {#each COMMANDS as command}
+                  <div class="flex items-center justify-between gap-4 pt-2">
+                    <span id={`command-${command.id}`} class="text-sm">{command.label}</span>
+                    <HotkeyPicker
+                      value={commandHotkeys[command.id]}
+                      label={command.label}
+                      labelledby={`command-${command.id}`}
+                      onchange={(hotkey) => setCommandHotkey(command.id, hotkey)}
+                    />
+                  </div>
+                {/each}
               </div>
 
               <!-- Apply Last Suggestion Hotkey -->
@@ -889,19 +934,12 @@ async function removeWeirpack(id: string) {
                   <h3 id="hotkey-label" class="text-base font-semibold">Apply Last Suggestion Hotkey</h3>
                   <p id="hotkey-desc" class="text-xs text-gray-600 dark:text-[#d1d5db]!">Applies suggestions to the last highlighted word.</p>
                 </div>
-                <div class="flex h-9 w-48 shrink-0 items-center justify-between gap-2">
-                  <kbd aria-labelledby="hotkey-label" class="flex h-full flex-1 items-center justify-center whitespace-nowrap rounded-md border border-gray-200 bg-gray-100 px-2 font-mono text-xs font-semibold text-gray-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100">
-                    {buttonText}
-                  </kbd>
-                  <Button
-                    size="sm"
-                    class="h-full shrink-0 cursor-pointer text-xs font-semibold bg-primary! text-black! hover:bg-primary/85! outline-none! focus:outline-none! focus:ring-0! focus-visible:ring-2! focus-visible:ring-primary!"
-                    aria-label={isCapturingHotkey ? 'Cancel changing hotkey' : `Modify hotkey, currently ${buttonText}`}
-                    on:click={isCapturingHotkey ? cancelHotkeyCapture : startHotkeyCapture}
-                  >
-                    {isCapturingHotkey ? 'Cancel' : 'Modify'}
-                  </Button>
-                </div>
+                <HotkeyPicker
+                  value={hotkey.key ? hotkey : undefined}
+                  label="Apply Last Suggestion"
+                  labelledby="hotkey-label"
+                  onchange={setApplyHotkey}
+                />
               </div>
 
               <div class="flex flex-col gap-2 py-3.5">

@@ -25,8 +25,9 @@ pub struct FstDictionary {
 const EXPECTED_DISTANCE: u8 = 3;
 const TRANSPOSITION_COST_ONE: bool = true;
 
+// Shares the curated `MutableDictionary` instead of copying it, so the word list is held once.
 static DICT: LazyLock<Arc<FstDictionary>> =
-    LazyLock::new(|| Arc::new((*MutableDictionary::curated()).clone().into()));
+    LazyLock::new(|| Arc::new(FstDictionary::from_shared(MutableDictionary::curated())));
 
 thread_local! {
     // Builders are computationally expensive and do not depend on the word, so we store a
@@ -58,22 +59,36 @@ impl FstDictionary {
         words.sort_unstable_by(|(a, _), (b, _)| a.cmp(b));
         words.dedup_by(|(a, _), (b, _)| a == b);
 
+        let mut mutable_dict = MutableDictionary::new();
+        mutable_dict.extend_words(words);
+
+        Self::from_shared(Arc::new(mutable_dict))
+    }
+
+    /// Construct a new [`FstDictionary`] that searches an existing [`MutableDictionary`].
+    /// The word list and its metadata are shared, not copied.
+    pub fn from_shared(mutable_dict: Arc<MutableDictionary>) -> Self {
+        // Sorting by `char` gives the same order as sorting the UTF-8 bytes, which the FST needs.
+        let mut words: Vec<&[char]> = mutable_dict.words_iter().collect();
+        words.sort_unstable();
+        words.dedup();
+
         let mut builder = fst::MapBuilder::memory();
-        for (word_chars, _) in words.iter() {
-            let word = word_chars.iter().collect::<String>();
+        let mut word_str = String::new();
+        for word in &words {
+            word_str.clear();
+            word_str.extend(word.iter());
             builder
-                .insert(word, CanonicalWordId::from_word_chars(word_chars).into())
+                .insert(&word_str, CanonicalWordId::from_word_chars(word).into())
                 .expect("Insertion not in lexicographical order!");
         }
-
-        let mut mutable_dict = MutableDictionary::new();
-        mutable_dict.extend_words(words.iter().cloned());
+        drop(words);
 
         let fst_bytes = builder.into_inner().unwrap();
         let word_map = FstMap::new(fst_bytes).expect("Unable to build FST map.");
 
         FstDictionary {
-            mutable_dict: Arc::new(mutable_dict),
+            mutable_dict,
             word_map,
         }
     }

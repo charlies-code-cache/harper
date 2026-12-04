@@ -197,9 +197,9 @@ async function waitForCaretAfter(editorEl: Locator, text: string, quietMs = 100)
 		.toBe(true);
 }
 
-/** Locate replacement rows (including explicit empty states) inside Harper's suggestion popup. */
+/** Locate the suggestion buttons inside Harper's suggestion card. */
 export function getHarperSuggestionRows(page: Page): Locator {
-	return page.locator('.harper-container').getByRole('menuitem');
+	return page.locator('.harper-card .harper-diag-action');
 }
 
 /** Locate the Harper highlights on a page. */
@@ -306,7 +306,7 @@ export async function clickHarperHighlight(
 	if (center == null) return false;
 
 	await page.mouse.click(center.x, center.y);
-	await expect(page.locator('.harper-container')).toBeVisible();
+	await expect(page.locator('.harper-card')).toBeVisible();
 	return true;
 }
 
@@ -340,7 +340,7 @@ export async function openHarperPopupFromEditorPointerDown(
 		screenX: center.x,
 		screenY: center.y,
 	});
-	await expect(page.locator('.harper-container')).toBeVisible();
+	await expect(page.locator('.harper-card')).toBeVisible();
 	return true;
 }
 
@@ -406,7 +406,7 @@ export async function testBasicSuggestion(
 
 		const opened = await clickHarperHighlight(page, 'an');
 		expect(opened).toBe(true);
-		const suggestion = page.getByTitle('Click to replace "an" with "a"');
+		const suggestion = page.getByTitle('Replace with “a”');
 		await expect(suggestion).toBeVisible();
 		await suggestion.click();
 
@@ -463,7 +463,7 @@ export async function testCanIgnoreSuggestion(
 					requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
 				),
 		);
-		await page.getByTitle('Ignore this lint').click();
+		await page.getByText('Ignore Diagnostic').click();
 
 		// Wait for highlights to disappear after ignoring.
 		await expect(getHarperHighlights(page)).toHaveCount(0, { timeout: 10000 });
@@ -494,7 +494,7 @@ export async function testCanBlockRuleSuggestion(
 		const opened = await clickHarperHighlight(page);
 		expect(opened).toBe(true);
 
-		await page.getByTitle('Disable the ModalOf rule').click();
+		await page.getByTitle('Disable ModalOf').click();
 
 		await assertHarperHighlightBoxes(page, []);
 		await expect(editor).toBeFocused();
@@ -540,7 +540,7 @@ export async function testMultipleSuggestionsAndUndo(
 		await expect(getHarperHighlights(page)).toHaveCount(1, { timeout: 30000 });
 		await waitForHighlightsToSettle(page);
 		expect(await clickHarperHighlight(page)).toBe(true);
-		await page.getByTitle('Click to replace "tset" with "test"').click();
+		await page.getByTitle('Replace with “test”').click();
 		await assertEditorContains(editor, 'test here');
 
 		await replaceEditorContent(editor, 'The first tset.\nThe second tset.\nThe third tset.');
@@ -558,7 +558,7 @@ export async function testMultipleSuggestionsAndUndo(
 			await editor.press('ArrowLeft');
 		}
 
-		await page.getByTitle('Click to replace "tset" with "test"').click();
+		await page.getByTitle('Replace with “test”').click();
 
 		// Wait for the edit before checking the unchanged lines.
 		await assertEditorContains(editor, 'second test');

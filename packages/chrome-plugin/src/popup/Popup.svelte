@@ -32,7 +32,7 @@ onMount(async () => {
 });
 
 $effect(() => {
-	chrome.storage.local.get({ popupState: { page: 'onboarding' } }).then((result) => {
+	chrome.storage.local.get({ popupState: main() }).then((result) => {
 		popupState = result.popupState;
 	});
 });

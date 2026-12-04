@@ -5,13 +5,18 @@ import Fa from 'svelte-fa';
 import generateGreeting from '../generateGreeting';
 import ProtocolClient from '../ProtocolClient';
 import SiteAccessBanner from '../SiteAccessBanner.svelte';
+import { getUiSettings, onStorageKeysChanged, setUiSetting } from '../uiSettings';
 
 let { onReviewDomain }: { onReviewDomain: (works: boolean, domain: string) => void } = $props();
 
 // UI State Flags
 let loaded = $state(false);
 
-let enabled = $state(true);
+let siteEnabled = $state(true);
+// Obsidian's "Activate Harper" (options page). When it is off nothing is linted anywhere, so the
+// popup shows Harper as off, like Obsidian's greyed-out status-bar logo.
+let lintEnabled = $state(true);
+let enabled = $derived(lintEnabled && siteEnabled);
 let domain = $state('');
 let site = $derived(domain || 'this page');
 
@@ -26,7 +31,10 @@ const isFirefox = isFirefoxExtension();
 Promise.all([
 	getCurrentTabDomain().then(async (d) => {
 		domain = d ?? '';
-		enabled = await ProtocolClient.getDomainEnabled(domain);
+		siteEnabled = await ProtocolClient.getDomainEnabled(domain);
+	}),
+	getUiSettings().then((ui) => {
+		lintEnabled = ui.lintEnabled;
 	}),
 	!isFirefox
 		? ProtocolClient.getInstalledOn().then((d) => {
@@ -60,9 +68,19 @@ export async function getCurrentTabDomain(): Promise<string | undefined> {
 	}
 }
 
+onStorageKeysChanged(['lintEnabled'], async () => {
+	lintEnabled = (await getUiSettings()).lintEnabled;
+});
+
 function toggleDomainEnabled() {
-	enabled = !enabled;
-	ProtocolClient.setDomainEnabled(domain, enabled);
+	// Like Obsidian's "Enable automatic checking": turning Harper back on comes first.
+	if (!lintEnabled) {
+		lintEnabled = true;
+		void setUiSetting('lintEnabled', true);
+		if (siteEnabled) return;
+	}
+	siteEnabled = !siteEnabled;
+	ProtocolClient.setDomainEnabled(domain, siteEnabled);
 }
 
 function openReviewPage() {
@@ -108,8 +126,8 @@ function daysSince(date: Date): number {
                     color={enabled ? 'var(--color-primary)' : 'var(--color-cream-50)'}
                     on:click={toggleDomainEnabled}
                     aria-pressed={enabled}
-                    aria-label={enabled ? `Turn Harper off on ${site}` : `Turn Harper on for ${site}`}
-                    title={enabled ? 'Click to pause Harper here' : 'Click to enable Harper here'}
+                    aria-label={!lintEnabled ? 'Turn Harper on' : enabled ? `Turn Harper off on ${site}` : `Turn Harper on for ${site}`}
+                    title={!lintEnabled ? 'Click to turn Harper on' : enabled ? 'Click to pause Harper here' : 'Click to enable Harper here'}
                 >
                     <svg
                         xmlns="http://www.w3.org/2000/svg"
@@ -146,9 +164,9 @@ function daysSince(date: Date): number {
                     ></span>
                     <span class="min-w-0">
                         <span class="font-medium text-gray-500 dark:text-white/80">
-                            {enabled ? 'Harper is enabled on' : 'Harper is paused on'}
+                            {!lintEnabled ? 'Harper is off on every site' : enabled ? 'Harper is enabled on' : 'Harper is paused on'}
                         </span>
-                        <span class="block font-semibold text-gray-900 [overflow-wrap:anywhere] dark:text-white">{site}</span>
+                        <span class="block font-semibold text-gray-900 [overflow-wrap:anywhere] dark:text-white">{lintEnabled ? site : 'Activate Harper is off in Settings'}</span>
                     </span>
                 </div>
 

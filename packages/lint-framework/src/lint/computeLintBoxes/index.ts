@@ -93,6 +93,7 @@ export default function computeLintBoxes(
 				},
 				applyAt: (span, text) => replaceValue(el, span, text),
 				ignoreLint: opts.ignoreLint ? () => opts.ignoreLint!(lint.context_hash) : undefined,
+				selectSpan: () => selectSpan(el, lint.span),
 			});
 		}
 		return boxes;
@@ -192,6 +193,23 @@ function replaceDraftValue(
 
 		el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText' }));
 	}, 0);
+}
+
+/** Focus the editor and select the span, without scrolling (the caller scrolls the lint into view). */
+function selectSpan(el: HTMLElement, span: { start: number; end: number }) {
+	if (isFormEl(el)) {
+		el.focus({ preventScroll: true });
+		el.setSelectionRange(span.start, span.end);
+		return;
+	}
+	const range = getRangeForTextSpan(el, span as Span);
+	const sel = el.ownerDocument.defaultView?.getSelection();
+	if (!range || !sel) return;
+	const node: Node = el;
+	const focusable = node instanceof HTMLElement ? node : node.parentElement;
+	focusable?.focus({ preventScroll: true });
+	sel.removeAllRanges();
+	sel.addRange(range);
 }
 
 function selectSpanInEditor(el: HTMLElement, span: { start: number; end: number }) {
@@ -329,6 +347,10 @@ function replaceGenericContentEditable(
 		const setup = selectSpanInEditor(el, span);
 		if (setup) {
 			const { doc, sel, range } = setup;
+			// insertText goes through the browser's editing pipeline, so the
+			// replacement lands on the native undo stack (Cmd/Ctrl-Z works) and
+			// the page gets real beforeinput/input events.
+			if (doc.execCommand('insertText', false, replacementText)) return;
 			replaceTextInRange(doc, sel, range, replacementText);
 			el.dispatchEvent(new InputEvent('input', { bubbles: true, cancelable: false }));
 			return;

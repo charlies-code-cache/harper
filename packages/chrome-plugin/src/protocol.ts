@@ -348,7 +348,7 @@ export type SetHotkeyRequest = {
 	hotkey: Hotkey;
 };
 
-export type Modifier = 'Ctrl' | 'Shift' | 'Alt';
+export type Modifier = 'Ctrl' | 'Shift' | 'Alt' | 'Meta';
 
 export type Hotkey = {
 	modifiers: Modifier[];

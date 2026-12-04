@@ -20,6 +20,8 @@ export type LintBox = Box & {
 	applySuggestion: (sug: UnpackedSuggestion) => void | Promise<void>;
 	/** Harper Plus: replace an arbitrary span of the source (e.g. a whole sentence) with `text`. */
 	applyAt?: (span: { start: number; end: number }, text: string) => void | Promise<void>;
+	/** Select the lint's text in its editor, as Obsidian's "Jump to next suggestion" does. */
+	selectSpan?: () => void;
 };
 
 export type IgnorableLintBox = LintBox & {
@@ -114,4 +116,90 @@ export function shrinkBoxToFit(inner: Box, outer: Box): Box {
 	const rx = Math.min(inner.x + inner.width, outer.x + outer.width);
 	const by = Math.min(inner.y + inner.height, outer.y + outer.height);
 	return { x: nx, y: ny, width: Math.max(0, rx - nx), height: Math.max(0, by - ny) };
+}
+
+/**
+ * The part of the viewport where content of `el` can be seen: the element's own client area
+ * (when it clips) intersected with every ancestor that clips it.
+ * Follows CSS containing blocks, so absolutely positioned editors are not clipped by static
+ * ancestors and fixed ones only by the viewport.
+ */
+export function visibleClipBox(el: Element): Box {
+	let clip = screenBox();
+	let onlyPositioned = false;
+
+	for (
+		let node: Element | null = el;
+		node && node !== document.body && node !== document.documentElement;
+		node = node.parentElement
+	) {
+		const style = getComputedStyle(node);
+		const clips = style.overflowX !== 'visible' || style.overflowY !== 'visible';
+
+		if (clips && (node === el || !onlyPositioned || style.position !== 'static')) {
+			const rect = node.getBoundingClientRect();
+			clip = shrinkBoxToFit(clip, {
+				x: rect.x + node.clientLeft,
+				y: rect.y + node.clientTop,
+				width: node.clientWidth,
+				height: node.clientHeight,
+			});
+		}
+
+		if (style.position === 'fixed') break;
+		if (style.position === 'absolute') onlyPositioned = true;
+		else if (style.position !== 'static') onlyPositioned = false;
+	}
+
+	return clip;
+}
+
+/**
+ * Clip a lint box to what the user can see. Boxes whose bottom edge (where the underline is
+ * drawn) is hidden are dropped; the rest are trimmed to `clip`.
+ */
+export function clipLintBox<T extends Box>(box: T, clip: Box): T | null {
+	const bottom = box.y + box.height;
+	if (bottom < clip.y || bottom > clip.y + clip.height) return null;
+	if (box.x + box.width <= clip.x || box.x >= clip.x + clip.width) return null;
+	return { ...box, ...shrinkBoxToFit(box, clip) };
+}
+
+const sourceIds = new WeakMap<object, number>();
+let nextSourceId = 0;
+
+/**
+ * Identify one lint occurrence across re-renders: wrapped lints produce several boxes with the
+ * same key, and context hashes alone are location-agnostic.
+ */
+export function lintBoxKey(box: IgnorableLintBox): string {
+	let id = sourceIds.get(box.source);
+	if (id == null) {
+		id = nextSourceId++;
+		sourceIds.set(box.source, id);
+	}
+	return `${id}:${box.rule}:${box.lint.span.start}:${box.lint.span.end}`;
+}
+
+/** Order lints the way a reader meets them: by source element in DOM order, then by offset. */
+export function compareLintBoxes(a: IgnorableLintBox, b: IgnorableLintBox): number {
+	if (a.source !== b.source) {
+		const position = a.source.compareDocumentPosition(b.source);
+		if (position & Node.DOCUMENT_POSITION_FOLLOWING) return -1;
+		if (position & Node.DOCUMENT_POSITION_PRECEDING) return 1;
+	}
+	return a.lint.span.start - b.lint.span.start || a.lint.span.end - b.lint.span.end;
+}
+
+/** One box per lint (the first fragment of a wrapped lint), in reading order. */
+export function uniqueLintBoxes(boxes: IgnorableLintBox[]): IgnorableLintBox[] {
+	const seen = new Set<string>();
+	return boxes
+		.filter((box) => {
+			const key = lintBoxKey(box);
+			if (seen.has(key)) return false;
+			seen.add(key);
+			return true;
+		})
+		.sort(compareLintBoxes);
 }

@@ -737,13 +737,17 @@ import { GoogleDocsBridgeRequestHandler } from './google-docs-bridge-request-han
 
 		const dataTransfer = new DataTransfer();
 		dataTransfer.setData('text/plain', replacementText);
-		target.dispatchEvent(
-			new ClipboardEvent('paste', {
-				clipboardData: dataTransfer,
-				cancelable: true,
-				bubbles: true,
-			}),
-		);
+		const pasteEvent = new ClipboardEvent('paste', {
+			clipboardData: dataTransfer,
+			cancelable: true,
+			bubbles: true,
+		});
+		// Firefox ignores `clipboardData` in the constructor and gives the event an empty one, so Docs
+		// pastes nothing. Attach the replacement text to the event directly instead.
+		if (pasteEvent.clipboardData?.getData('text/plain') !== replacementText) {
+			Object.defineProperty(pasteEvent, 'clipboardData', { value: dataTransfer });
+		}
+		target.dispatchEvent(pasteEvent);
 
 		await new Promise((resolve) => setTimeout(resolve, 0));
 		const applied = await didApplyReplacement();

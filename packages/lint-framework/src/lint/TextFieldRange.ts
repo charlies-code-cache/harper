@@ -101,6 +101,10 @@ export default class TextFieldRange {
 
 		Object.assign(mirror.style, {
 			boxSizing: 'border-box',
+			// The border widths copied above only take effect with a visible border style.
+			// Without one they compute to 0 and every range lands one border-width up and left.
+			borderStyle: 'solid',
+			borderColor: 'transparent',
 			whiteSpace: field.tagName.toLowerCase() === 'textarea' ? 'pre-wrap' : 'pre',
 			wordWrap: 'break-word',
 			visibility: 'hidden',
