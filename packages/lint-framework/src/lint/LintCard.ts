@@ -17,11 +17,22 @@ import { wordDiff } from './wordDiff';
 /** The harper+ AI rewrite section of a card: shown under the suggestions and in "See more". */
 export type AiCardSection = { primary: Node; more: Node | null };
 
+/** Source spans of the sentence an AI card rewrites and of its edited words. */
+export type ActiveHighlight = {
+	sentence: { start: number; end: number };
+	words: { start: number; end: number }[];
+};
+
 /**
  * Builds a lint's AI section, or null when it gets none. `onResize` re-places the card after the
- * section changes size; it is called asynchronously.
+ * section changes size; it is called asynchronously. `onHighlight` marks the sentence the
+ * rewrites are for while the card is open (Obsidian's `hp-active-sentence`).
  */
-export type AiCardProvider = (box: IgnorableLintBox, onResize: () => void) => AiCardSection | null;
+export type AiCardProvider = (
+	box: IgnorableLintBox,
+	onResize: () => void,
+	onHighlight: (highlight: ActiveHighlight) => void,
+) => AiCardSection | null;
 
 export type LintCardActions = {
 	addToUserDictionary?: (words: string[]) => Promise<void>;

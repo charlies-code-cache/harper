@@ -1,5 +1,11 @@
 import { type Span, SuggestionKind } from 'harper.js';
-import { domRectToBox, type IgnorableLintBox, isBottomEdgeInBox, shrinkBoxToFit } from '../Box';
+import {
+	type Box,
+	domRectToBox,
+	type IgnorableLintBox,
+	isBottomEdgeInBox,
+	shrinkBoxToFit,
+} from '../Box';
 import { getRangeForTextSpan } from '../domUtils';
 import {
 	getCkEditorRoot,
@@ -94,11 +100,27 @@ export default function computeLintBoxes(
 				applyAt: (span, text) => replaceValue(el, span, text),
 				ignoreLint: opts.ignoreLint ? () => opts.ignoreLint!(lint.context_hash) : undefined,
 				selectSpan: () => selectSpan(el, lint.span),
+				spanRects: (span) => spanRects(el, span),
 			});
 		}
 		return boxes;
 	} catch (e) {
 		// If there's an error, it's likely because the element no longer exists
+		return [];
+	}
+}
+
+/** The client rectangles of `span` in `el`, one per line it covers. */
+function spanRects(el: HTMLElement, span: { start: number; end: number }): Box[] {
+	try {
+		const range = isFormEl(el)
+			? new TextFieldRange(el, span.start, span.end)
+			: getRangeForTextSpan(el, span as Span);
+		if (!range) return [];
+		const rects = Array.from((range as Range).getClientRects()) as DOMRect[];
+		(range as any).detach?.();
+		return rects.filter((r) => r.width > 0 && r.height > 0).map(domRectToBox);
+	} catch {
 		return [];
 	}
 }

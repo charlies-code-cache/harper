@@ -22,6 +22,8 @@ export type LintBox = Box & {
 	applyAt?: (span: { start: number; end: number }, text: string) => void | Promise<void>;
 	/** Select the lint's text in its editor, as Obsidian's "Jump to next suggestion" does. */
 	selectSpan?: () => void;
+	/** Harper Plus: the on-screen rectangles of an arbitrary span of the source, one per line. */
+	spanRects?: (span: { start: number; end: number }) => Box[];
 };
 
 export type IgnorableLintBox = LintBox & {

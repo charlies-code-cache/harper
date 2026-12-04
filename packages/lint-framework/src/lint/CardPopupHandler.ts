@@ -3,6 +3,7 @@ import { type Box, type IgnorableLintBox, isPointInBox, lintBoxKey, uniqueLintBo
 import { nonEditableAncestor } from './domUtils';
 import { getCaretPosition } from './editorUtils';
 import LintCard, {
+	type ActiveHighlight,
 	type AiCardSection,
 	canAddToDictionary,
 	cardKey,
@@ -51,6 +52,8 @@ type OpenCard = {
 	expanded: string[];
 	/** AI sections built for this card (by `cardKey`), kept so re-renders reuse the same nodes. */
 	ai: Map<string, AiCardSection | null>;
+	/** The sentence an AI section is about, highlighted while the card is open. */
+	highlight?: { source: Node; key: string; value: ActiveHighlight };
 };
 
 function inflate(box: Box, by: number): Box {
@@ -430,12 +433,70 @@ export default class CardPopupHandler {
 		if (!open.ai.has(key)) {
 			open.ai.set(
 				key,
-				this.actions.aiCard(box, () => {
-					if (this.open === open) this.render();
-				}),
+				this.actions.aiCard(
+					box,
+					() => {
+						if (this.open === open) this.render();
+					},
+					(value) => {
+						if (this.open !== open) return;
+						const same =
+							open.highlight && JSON.stringify(open.highlight.value) === JSON.stringify(value);
+						if (same) return;
+						open.highlight = { source: box.source, key: lintBoxKey(box), value };
+						this.render();
+					},
+				),
 			);
 		}
 		return open.ai.get(key) ?? null;
+	}
+
+	/**
+	 * Obsidian's `hp-active-sentence` / `hp-active-word` decorations, drawn as boxes over the
+	 * text since the extension cannot style the page's own text.
+	 */
+	private highlightNode() {
+		const highlight = this.open?.highlight;
+		if (!highlight) return null;
+		const box =
+			this.boxes.find((b) => lintBoxKey(b) === highlight.key) ??
+			this.boxes.find((b) => b.source === highlight.source);
+		if (!box?.spanRects) return null;
+		const { sentence, words } = highlight.value;
+		const rect = (r: Box, style: Record<string, string>) =>
+			h(
+				'div',
+				{
+					style: {
+						position: 'fixed',
+						left: `${r.x}px`,
+						top: `${r.y}px`,
+						width: `${r.width}px`,
+						height: `${r.height}px`,
+						pointerEvents: 'none',
+						...style,
+					},
+				},
+				[],
+			);
+		return h('div', { key: 'harper-active-highlight', className: 'hp-active-highlight' }, [
+			...box
+				.spanRects(sentence)
+				.map((r) => rect(r, { backgroundColor: 'rgba(74,124,240,0.13)', zIndex: '4999' })),
+			...words
+				.filter((w) => w.end > w.start)
+				.flatMap((w) => box.spanRects!(w))
+				.map((r) => {
+					// Obsidian's styles.css: `text-decoration: underline 3px; text-underline-offset: 5px`,
+					// measured from the text baseline.
+					const top = r.y + r.height - fontDescent(box.source) + 5;
+					return rect(
+						{ x: r.x, y: top, width: r.width, height: 3 },
+						{ backgroundColor: 'rgb(74,110,224)', zIndex: '4999' },
+					);
+				}),
+		]);
 	}
 
 	private render() {
@@ -444,6 +505,8 @@ export default class CardPopupHandler {
 		const anchor = this.anchorBox();
 		const open = this.openBoxes();
 		if (this.open && anchor && open.length > 0) {
+			const highlight = this.highlightNode();
+			if (highlight) children.push(highlight);
 			children.push(
 				LintCard({
 					boxes: open,
@@ -478,6 +541,19 @@ export default class CardPopupHandler {
 			window.removeEventListener('keydown', this.onKeyDown, true);
 		}
 	}
+}
+
+let measureCanvas: HTMLCanvasElement | undefined;
+
+/** The font descent (baseline to bottom of a line's text box) of `source`'s text. */
+function fontDescent(source: Node): number {
+	const el = source instanceof Element ? source : source.parentElement;
+	if (!el) return 0;
+	measureCanvas ??= document.createElement('canvas');
+	const ctx = measureCanvas.getContext('2d');
+	if (!ctx) return 0;
+	ctx.font = getComputedStyle(el).font;
+	return ctx.measureText('x').fontBoundingBoxDescent ?? 0;
 }
 
 /** Obsidian's `Notice`: a short message in the top-right corner. */

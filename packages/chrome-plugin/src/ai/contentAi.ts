@@ -6,6 +6,7 @@ import { type AiSettings, withAiDefaults } from '@hp-ai/settings';
 import { lineAround, sentenceAround } from '@hp-ai/text';
 import { SuggestionKind } from 'harper.js';
 import type {
+	ActiveHighlight,
 	AiCardSection,
 	AiRewriteSection,
 	IgnorableLintBox,
@@ -322,7 +323,11 @@ const proxyEngine: RewriteEngine = {
  * The AI part of the harper+ hover card, built by the Obsidian plugin's own
  * `renderRewriteSection` with the same options `State.ts` gives Harper lints.
  */
-export function aiCardSection(box: IgnorableLintBox, onResize: () => void): AiCardSection | null {
+export function aiCardSection(
+	box: IgnorableLintBox,
+	onResize: () => void,
+	onHighlight: (highlight: ActiveHighlight) => void,
+): AiCardSection | null {
 	const lint = box.lint;
 	const applyAt = box.applyAt;
 	if (!applyAt || !wantsRewrites(lint, box.rule)) return null;
@@ -342,6 +347,11 @@ export function aiCardSection(box: IgnorableLintBox, onResize: () => void): AiCa
 		resolve: () => target,
 		apply: (t, text) => apply(t.from, t.to, text),
 		applyRange: (from, to, _expected, text) => apply(from, to, text),
+		highlight: (_dom, sentence, words) =>
+			onHighlight({
+				sentence: { start: sentence.from, end: sentence.to },
+				words: words.map((w) => ({ start: w.from, end: w.to })),
+			}),
 		onResize,
 	});
 }
