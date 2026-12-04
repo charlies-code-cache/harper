@@ -13,6 +13,7 @@ import {
 	aiRewriteSection,
 	disableAiRule,
 	ignoreAiFinding,
+	onAiFindingsChanged,
 	withAiLints,
 } from '../ai/contentAi';
 import ProtocolClient from '../ProtocolClient';
@@ -69,6 +70,8 @@ const fw = new LintFramework(
 	// The Obsidian plugin's tooltip, wavy underlines and error panel.
 	{ popupStyle: 'card' },
 );
+
+onAiFindingsChanged(() => fw.update());
 
 /** An empty or invalid mask checks everything, rather than failing the whole lint. */
 function validMask(mask: string): string | undefined {

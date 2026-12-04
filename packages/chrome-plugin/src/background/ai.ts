@@ -58,10 +58,28 @@ webRequest?.onBeforeSendHeaders?.addListener(
 	['blocking', 'requestHeaders'],
 );
 
-/** Handles every `ai*` message. `domainAllowed` applies Harper's per-site switch to AI work too. */
+/** Engine scopes in use, `${tabId}:${frameId}:${field}`. */
+const scopes = new Set<string>();
+
+// A closed tab's paragraphs no longer wait for a scan.
+chrome.tabs?.onRemoved?.addListener((tabId) => {
+	for (const scope of scopes) {
+		if (scope.startsWith(`${tabId}:`)) {
+			engine.forgetScope(scope);
+			scopes.delete(scope);
+		}
+	}
+});
+
+/**
+ * Handles every `ai*` message. `domainAllowed` applies Harper's per-site switch to AI work too.
+ * `sender` is the content script asking: each tab, frame and field scans in its own engine scope, and is
+ * told (`aiChanged`) when its findings land so it re-lints without waiting for more typing.
+ */
 export async function handleAiRequest(
 	req: AiRequest,
 	domainAllowed: (domain: string) => Promise<boolean>,
+	sender?: chrome.runtime.MessageSender,
 ): Promise<AiResponse> {
 	await settingsReady;
 	switch (req.kind) {
@@ -69,8 +87,18 @@ export async function handleAiRequest(
 			if (!settings.enabled || !(await domainAllowed(req.domain))) {
 				return { kind: 'aiScan', findings: [] };
 			}
-			// Content scripts poll; results queued here show up on a later call.
-			const findings = engine.scan(req.text, () => {}).map(({ paragraph: _p, ...f }) => f);
+			const tabId = sender?.tab?.id;
+			const frameId = sender?.frameId ?? 0;
+			const scope = tabId == null ? '' : `${tabId}:${frameId}:${req.field ?? ''}`;
+			if (scope) scopes.add(scope);
+			const onChange = () => {
+				if (tabId == null) return;
+				const msg: AiResponse = { kind: 'aiChanged' };
+				chrome.tabs.sendMessage(tabId, msg, { frameId }).catch(() => {});
+			};
+			const findings = engine
+				.scan(req.text, onChange, null, scope)
+				.map(({ paragraph: _p, ...f }) => f);
 			return { kind: 'aiScan', findings };
 		}
 		case 'aiRewrites': {

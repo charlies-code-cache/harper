@@ -142,7 +142,8 @@ export default class LintFramework {
 	private cardHandler: CardPopupHandler | null = null;
 	private errorPanel: ErrorPanel | null = null;
 	/** Maps registered nodes to their current registration records and observers. */
-	private targets: Map<Node, { observer?: MutationObserver }>;
+	private targets: Map<Node, { observer?: MutationObserver; scanScope: string }>;
+	private targetCount = 0;
 	private scrollableAncestors: Set<HTMLElement>;
 	private lintRequest: Promise<unknown> | null = null;
 	private renderRequested = false;
@@ -165,7 +166,7 @@ export default class LintFramework {
 	private lintProvider: (
 		text: string,
 		domain: string,
-		options?: LintOptions,
+		options?: ProviderLintOptions,
 	) => Promise<UnpackedLintGroups>;
 	/** Actions wired by host environment (extension/app). */
 	private actions: FrameworkActions;
@@ -174,7 +175,7 @@ export default class LintFramework {
 		lintProvider: (
 			text: string,
 			domain: string,
-			options?: LintOptions,
+			options?: ProviderLintOptions,
 		) => Promise<UnpackedLintGroups>,
 		actions: FrameworkActions,
 		options: FrameworkOptions = {},
@@ -406,6 +407,7 @@ export default class LintFramework {
 								await this.lintProvider(windowText, window.location.hostname, {
 									forceAllHeadings: isHeading(target),
 									language,
+									scanScope: `${targetIdentity.scanScope}@${span.start}`,
 								}),
 							);
 							for (const [rule, lints] of Object.entries(groups)) {
@@ -423,6 +425,7 @@ export default class LintFramework {
 					let lintsBySource = await this.lintProvider(text, window.location.hostname, {
 						forceAllHeadings: isHeading(target),
 						language,
+						scanScope: targetIdentity.scanScope,
 					});
 
 					if (isCM) {
@@ -516,7 +519,7 @@ export default class LintFramework {
 
 	public async addTarget(target: Node) {
 		if (!this.targets.has(target)) {
-			this.targets.set(target, {});
+			this.targets.set(target, { scanScope: String(++this.targetCount) });
 			this.update();
 			this.attachTargetListeners(target);
 		}
@@ -747,6 +750,13 @@ function getScrollableAncestors(element: Node): Element[] {
 
 	return scrollables;
 }
+
+/**
+ * Harper's lint options plus `scanScope`, a stable name for the text field (or Google Docs window)
+ * being linted, so a provider that keeps per-field state (AI scan timers) can tell fields apart.
+ * Providers must strip it before handing the options to Harper.
+ */
+export type ProviderLintOptions = LintOptions & { scanScope?: string };
 
 function getTargetLanguage(target: Node): LintOptions['language'] | undefined {
 	if (!(target instanceof Element)) return undefined;

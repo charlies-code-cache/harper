@@ -10,6 +10,7 @@ import type {
 	AiCardSection,
 	AiRewriteSection,
 	IgnorableLintBox,
+	ProviderLintOptions,
 	UnpackedLint,
 	UnpackedLintGroups,
 } from 'lint-framework';
@@ -66,14 +67,23 @@ async function send(req: AiRequest): Promise<AiResponse | undefined> {
 
 // ---------- AI findings as lints ----------
 
+/** Runs `relint` whenever the background says AI findings changed, as Obsidian's onChange re-lints. */
+export function onAiFindingsChanged(relint: () => void) {
+	chrome.runtime.onMessage.addListener((msg: AiResponse | undefined) => {
+		if (msg?.kind !== 'aiChanged') return;
+		scanCache.clear();
+		relint();
+	});
+}
+
 /** One scan request per text per second at most; LintFramework re-lints on every keystroke. */
 const scanCache = new Map<string, { at: number; result: Promise<WireFinding[]> }>();
 
-function scanFindings(text: string, domain: string): Promise<WireFinding[]> {
+function scanFindings(text: string, domain: string, field?: string): Promise<WireFinding[]> {
 	const now = Date.now();
 	const hit = scanCache.get(text);
 	if (hit && now - hit.at < 1000) return hit.result;
-	const result = send({ kind: 'aiScan', domain, text }).then((r) =>
+	const result = send({ kind: 'aiScan', domain, text, field }).then((r) =>
 		r?.kind === 'aiScan' ? r.findings : [],
 	);
 	scanCache.set(text, { at: now, result });
@@ -119,16 +129,17 @@ function findingToLint(f: WireFinding, text: string): UnpackedLint {
 /** Wraps Harper's lint provider so AI findings arrive as extra lint groups. */
 export function withAiLints(
 	harper: (text: string, domain: string, options?: any) => Promise<UnpackedLintGroups>,
-): (text: string, domain: string, options?: any) => Promise<UnpackedLintGroups> {
-	return async (text, domain, options) => {
-		const groups = await harper(text, domain, options);
+): (text: string, domain: string, options?: ProviderLintOptions) => Promise<UnpackedLintGroups> {
+	return async (text, domain, providerOptions) => {
+		const { scanScope, ...options } = providerOptions ?? {};
+		const groups = await harper(text, domain, providerOptions && options);
 		if (!settings.enabled || text.length < 40 || options?.language === 'typst') {
 			return groups;
 		}
 		if (settings.timing === 'prefetch') prefetchRewrites(groups, domain);
 		if (!settings.clarity && !settings.wordChoice) return groups;
 
-		const findings = await scanFindings(text, domain);
+		const findings = await scanFindings(text, domain, scanScope);
 		if (findings.length === 0) return groups;
 
 		const harperLints = Object.values(groups).flat();

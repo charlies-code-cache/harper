@@ -9,7 +9,8 @@ export const AI_SETTINGS_KEY = 'harperPlusAi';
 export type WireFinding = Omit<Finding, 'paragraph'>;
 
 export type AiRequest =
-	| { kind: 'aiScan'; domain: string; text: string }
+	/** `field` names the text field within the sending tab/frame (LintFramework's scanScope). */
+	| { kind: 'aiScan'; domain: string; text: string; field?: string }
 	| {
 			kind: 'aiRewrites';
 			domain: string;
@@ -28,6 +29,8 @@ export type AiRequest =
 
 export type AiResponse =
 	| { kind: 'aiScan'; findings: WireFinding[] }
+	/** Background -> content script: new AI findings landed (or a paragraph is ready to scan). */
+	| { kind: 'aiChanged' }
 	| { kind: 'aiRewrites'; status: Status<string[]> }
 	| { kind: 'aiModels'; models: { id: string; label: string }[]; error?: string }
 	| { kind: 'aiTest'; ok: boolean; message: string }

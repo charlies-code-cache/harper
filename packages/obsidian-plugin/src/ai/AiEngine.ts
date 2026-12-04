@@ -86,8 +86,9 @@ export default class AiEngine {
 	private listeners = new Map<string, Set<() => void>>();
 	private queue: Job[] = [];
 	private running = false;
-	private firstSeen = new Map<string, number>();
-	private scanTimer: ReturnType<typeof setTimeout> | null = null;
+	/** When each unscanned paragraph was first seen, per caller scope (see `scan`). */
+	private firstSeen = new Map<string, Map<string, number>>();
+	private scanTimers = new Map<string, ReturnType<typeof setTimeout>>();
 	private liveScanKeys = new Set<string>();
 	private onBattery = false;
 
@@ -161,6 +162,13 @@ export default class AiEngine {
 		this.cache.clear();
 		this.queue = [];
 		this.firstSeen.clear();
+	}
+
+	/** Forgets a caller scope's idle timers, e.g. when its browser tab closes. */
+	public forgetScope(scope: string) {
+		this.firstSeen.delete(scope);
+		clearTimeout(this.scanTimers.get(scope));
+		this.scanTimers.delete(scope);
 	}
 
 	public subscribe(key: string, cb: () => void): () => void {
@@ -442,8 +450,15 @@ export default class AiEngine {
 	 * A paragraph holding the caret (`caret`, an offset into `text`) whose last sentence is
 	 * unfinished waits `unfinishedIdleMs` instead of `scanIdleMs`, so mid-sentence pauses do not
 	 * trigger a scan but stopping for a while still does.
+	 * `scope` names the caller: paragraphs that vanish from one scope's text stop waiting, while
+	 * other scopes' (another browser tab or field sharing this engine) keep their idle timers.
 	 */
-	public scan(text: string, onChange: () => void, caret: number | null = null): Finding[] {
+	public scan(
+		text: string,
+		onChange: () => void,
+		caret: number | null = null,
+		scope = '',
+	): Finding[] {
 		const s = this.settings;
 		const types = this.scanTypes();
 		if (!s.enabled || types.length === 0) return [];
@@ -453,6 +468,11 @@ export default class AiEngine {
 		let soonest = Number.POSITIVE_INFINITY;
 		const paragraphs = proseParagraphs(text).slice(0, s.maxParagraphsPerNote);
 		const live = new Set<string>();
+		let firstSeen = this.firstSeen.get(scope);
+		if (!firstSeen) {
+			firstSeen = new Map();
+			this.firstSeen.set(scope, firstSeen);
+		}
 
 		for (const p of paragraphs) {
 			const key = `scan${PROMPT_VERSION}:${activeModel(s)}:${types.join(',')}:${hash(s.styleNote)}:${hash(p.text)}`;
@@ -469,8 +489,8 @@ export default class AiEngine {
 			if (cached) continue;
 			if (!this.backgroundAllowed()) continue;
 
-			const seen = this.firstSeen.get(key) ?? now;
-			this.firstSeen.set(key, seen);
+			const seen = firstSeen.get(key) ?? now;
+			firstSeen.set(key, seen);
 			const waited = now - seen;
 			const writing =
 				caret != null && caret >= p.from && caret <= p.to && !isFinishedSentence(p.text);
@@ -528,13 +548,13 @@ export default class AiEngine {
 			});
 		}
 
-		for (const key of this.firstSeen.keys()) {
-			if (!live.has(key)) this.firstSeen.delete(key);
+		for (const key of firstSeen.keys()) {
+			if (!live.has(key)) firstSeen.delete(key);
 		}
 
 		if (Number.isFinite(soonest)) {
-			if (this.scanTimer) clearTimeout(this.scanTimer);
-			this.scanTimer = setTimeout(onChange, soonest + 50);
+			clearTimeout(this.scanTimers.get(scope));
+			this.scanTimers.set(scope, setTimeout(onChange, soonest + 50));
 		}
 
 		const ignored = new Set(s.ignored);

@@ -11,6 +11,7 @@ export {
 	hotkeyMatches,
 	hotkeyModifiers,
 	modifierLabel,
+	type ProviderLintOptions,
 } from './lint/LintFramework';
 export * from './lint/lintKindColor';
 export { default as PopupHandler } from './lint/PopupHandler';

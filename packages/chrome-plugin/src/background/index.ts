@@ -83,8 +83,10 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 	// settings fresh exactly when they matter.
 	maybeSyncWithDesktop();
 	const handled = isAiRequest(request)
-		? handleAiRequest(request, (domain) =>
-				shouldLintForRequest({ kind: 'lint', domain, text: '' }, sender),
+		? handleAiRequest(
+				request,
+				(domain) => shouldLintForRequest({ kind: 'lint', domain, text: '' }, sender),
+				sender,
 			)
 		: handleRequest(request, sender);
 	handled.then(sendResponse).catch((e) => {
@@ -1118,7 +1120,13 @@ type SharedSettings = {
 
 const DESKTOP_SYNC_MIN_GAP_MS = 5000;
 const DESKTOP_SYNC_ALARM = 'harper-plus-desktop-sync';
-const SYNCED_STORAGE_KEYS = ['dialect', 'lintConfig', 'userDictionary', 'ignoredLints', AI_SETTINGS_KEY];
+const SYNCED_STORAGE_KEYS = [
+	'dialect',
+	'lintConfig',
+	'userDictionary',
+	'ignoredLints',
+	AI_SETTINGS_KEY,
+];
 
 let desktopSyncInFlight: Promise<void> | null = null;
 let lastDesktopSync = 0;
@@ -1199,7 +1207,8 @@ async function syncWithDesktop(): Promise<void> {
 
 	if (!(await chrome.permissions.contains({ origins: ['http://127.0.0.1/*'] }))) {
 		await setDesktopSyncStatus({
-			error: 'Harper Plus needs access to websites to reach Harper Desktop. Use "Allow access" above.',
+			error:
+				'Harper Plus needs access to websites to reach Harper Desktop. Use "Allow access" above.',
 		});
 		return;
 	}
