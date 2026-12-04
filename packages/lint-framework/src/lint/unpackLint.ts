@@ -15,7 +15,19 @@ export type UnpackedLint = {
 	suggestions: UnpackedSuggestion[];
 	context_hash: string;
 	source: string;
+	/**
+	 * The part of `span` to underline, as offsets into `problem_text` (the whole span when absent).
+	 * Suggestions still replace all of `span`.
+	 */
+	underline?: UnpackedSpan;
 };
+
+/** The span to draw for a lint: its `underline` part when set, else all of it. */
+export function underlineSpan(lint: UnpackedLint): UnpackedSpan {
+	const u = lint.underline;
+	if (u == null) return lint.span;
+	return { start: lint.span.start + u.start, end: lint.span.start + u.end };
+}
 
 export type UnpackedLintGroups = Record<string, UnpackedLint[]>;
 

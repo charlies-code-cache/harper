@@ -7,7 +7,12 @@ import {
 	resolveGoogleDocsSpan,
 } from './computeLintBoxes/googleDocsUtilities';
 import type SourceElement from './SourceElement';
-import type { UnpackedLint, UnpackedSpan, UnpackedSuggestion } from './unpackLint';
+import {
+	type UnpackedLint,
+	type UnpackedSpan,
+	type UnpackedSuggestion,
+	underlineSpan,
+} from './unpackLint';
 
 const GOOGLE_DOCS_EDITOR_SELECTOR = '.kix-appview-editor';
 const GOOGLE_DOCS_SYNCING_ATTR = 'data-harper-gdocs-syncing';
@@ -304,7 +309,7 @@ export function maybeComputeGoogleDocsLintBoxes(
 
 		const targetRects = getGoogleDocsHighlightRects(
 			target,
-			(mapped ? lint.span : resolvedSpan) as Span,
+			underlineSpan({ ...lint, span: mapped ? lint.span : resolvedSpan }) as Span,
 		);
 		const editorBox = domRectToBox(editor.getBoundingClientRect());
 		if (targetRects.length === 0) {

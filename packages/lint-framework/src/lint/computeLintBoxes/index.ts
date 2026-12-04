@@ -22,6 +22,7 @@ import {
 	type UnpackedLint,
 	type UnpackedSpan,
 	type UnpackedSuggestion,
+	underlineSpan,
 } from '../unpackLint';
 
 /**
@@ -45,10 +46,11 @@ export default function computeLintBoxes(
 	try {
 		let range: Range | TextFieldRange | null = null;
 
+		const drawn = underlineSpan(lint);
 		if (isFormEl(el)) {
-			range = new TextFieldRange(el, lint.span.start, lint.span.end);
+			range = new TextFieldRange(el, drawn.start, drawn.end);
 		} else {
-			range = getRangeForTextSpan(el, lint.span as Span);
+			range = getRangeForTextSpan(el, drawn as Span);
 		}
 
 		if (!range) {

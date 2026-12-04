@@ -170,13 +170,13 @@ export function withAiLints(
 		const { scanScope, ...options } = providerOptions ?? {};
 		const groups = await harper(text, domain, providerOptions && options);
 		if (!settings.enabled || text.length < 40 || options?.language === 'typst') {
-			return groups;
+			return anchorLongLints(groups);
 		}
 		if (settings.timing === 'prefetch') prefetchRewrites(groups, domain);
-		if (!settings.clarity && !settings.wordChoice) return groups;
+		if (!settings.clarity && !settings.wordChoice) return anchorLongLints(groups);
 
 		const findings = await scanFindings(text, domain, scanScope);
-		if (findings.length === 0) return groups;
+		if (findings.length === 0) return anchorLongLints(groups);
 
 		const harperLints = Object.values(groups).flat();
 		const merged: UnpackedLintGroups = { ...groups };
@@ -190,8 +190,39 @@ export function withAiLints(
 			const rule = `${AI_RULE_PREFIX}${findingLabel(f.type).replace(/\W/g, '')}`;
 			(merged[rule] ??= []).push(...findingLints(f, text));
 		}
-		return merged;
+		return anchorLongLints(merged);
 	};
+}
+
+/**
+ * The rest of Obsidian's `splitForDisplay` for Harper lints: a lint longer than four words is
+ * underlined on its first three words only (its card and fixes still cover the whole lint).
+ * Left whole when its AI rewrite is already known, as Obsidian then underlines the whole sentence.
+ */
+function anchorLongLints(groups: UnpackedLintGroups): UnpackedLintGroups {
+	const out: UnpackedLintGroups = {};
+	for (const [rule, lints] of Object.entries(groups)) {
+		out[rule] = rule.startsWith(AI_RULE_PREFIX)
+			? lints
+			: lints.map((lint) =>
+					rewriteKnown(lint, rule) ? lint : { ...lint, underline: anchorRange(lint.problem_text) },
+				);
+	}
+	return out;
+}
+
+/** Obsidian's `anchorRange`: the first three words of a flag longer than four, else undefined. */
+function anchorRange(problem: string): { start: number; end: number } | undefined {
+	const words = [...problem.matchAll(/\S+/g)];
+	if (words.length <= 4) return undefined;
+	const third = words[2];
+	return { start: 0, end: third.index! + third[0].length };
+}
+
+/** A Harper lint whose card is an AI rewrite (no fix of its own) that has already landed. */
+function rewriteKnown(lint: UnpackedLint, rule: string): boolean {
+	if (lint.suggestions.length > 0 || !wantsRewrites(lint, rule)) return false;
+	return rewriteCache.get(jobFor(lint).key)?.state === 'ready';
 }
 
 /** Routes "Dismiss" on an AI finding to the AI ignore list; returns false for Harper lints. */
