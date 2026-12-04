@@ -27,7 +27,9 @@ export type AiRequest =
 	| { kind: 'aiClearIgnored' }
 	| { kind: 'aiListModels'; url?: string }
 	| { kind: 'aiListOpenRouterModels' }
-	| { kind: 'aiTest' };
+	| { kind: 'aiTest' }
+	/** OpenRouter spend since the browser started (Obsidian shows it under the OpenRouter settings). */
+	| { kind: 'aiSpend' };
 
 export type AiResponse =
 	| { kind: 'aiScan'; findings: WireFinding[] }
@@ -38,6 +40,7 @@ export type AiResponse =
 	| { kind: 'aiPeek'; status: Status<string[]> | null }
 	| { kind: 'aiModels'; models: { id: string; label: string }[]; error?: string }
 	| { kind: 'aiTest'; ok: boolean; message: string }
+	| { kind: 'aiSpend'; usd: number }
 	| { kind: 'unit' };
 
 export function isAiRequest(r: unknown): r is AiRequest {

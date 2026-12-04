@@ -1,5 +1,5 @@
 import AiEngine, { type HttpTransport } from '@hp-ai/AiEngine';
-import { activeModel, type AiSettings, withAiDefaults } from '@hp-ai/settings';
+import { type AiSettings, withAiDefaults } from '@hp-ai/settings';
 import { AI_SETTINGS_KEY, type AiRequest, type AiResponse, isAiRequest } from '../ai/protocol';
 
 export { isAiRequest };
@@ -144,29 +144,47 @@ export async function handleAiRequest(
 			}
 		case 'aiTest':
 			return testConnection();
+		case 'aiSpend':
+			return { kind: 'aiSpend', usd: engine.sessionCost };
 	}
 }
 
+/** Obsidian's "Test the model": ask for a real rewrite of a wordy sample and report it. */
 async function testConnection(): Promise<AiResponse> {
-	try {
-		if (settings.provider === 'openrouter') {
-			if (!settings.openrouterApiKey.trim()) {
-				return { kind: 'aiTest', ok: false, message: 'Add an OpenRouter API key first.' };
-			}
-			return { kind: 'aiTest', ok: true, message: `Using ${activeModel(settings)}.` };
-		}
-		const models = await engine.listModels();
-		const ok = models.includes(settings.model);
+	const started = Date.now();
+	const sample =
+		'In my opinion I think that the meeting that we had was kind of not very productive.';
+	const { key, status: first } = engine.requestRewrites(
+		sample,
+		'',
+		{ kind: 'fix', problem: 'This sentence is wordy.' },
+		'hover',
+	);
+	if (first.state === 'pending') {
+		await new Promise<void>((resolve) => {
+			const off = engine.subscribe(key, () => {
+				off();
+				resolve();
+			});
+		});
+	}
+	const s = engine.peek<string[]>(key);
+	if (s?.state === 'ready') {
+		const cost =
+			settings.provider === 'openrouter' && engine.lastCost != null
+				? `, $${engine.lastCost.toFixed(6)}`
+				: '';
 		return {
 			kind: 'aiTest',
-			ok,
-			message: ok
-				? `Ollama is up and ${settings.model} is installed.`
-				: `Ollama is up, but ${settings.model} is not installed (have: ${models.join(', ') || 'none'}).`,
+			ok: true,
+			message: `Harper Plus works (${((Date.now() - started) / 1000).toFixed(1)}s${cost}):\n${s.value[0]}`,
 		};
-	} catch (e) {
-		return { kind: 'aiTest', ok: false, message: describe(e) };
 	}
+	return {
+		kind: 'aiTest',
+		ok: false,
+		message: `Harper Plus test failed: ${s?.state === 'error' ? describe(s.message) : 'no answer'}`,
+	};
 }
 
 function describe(e: unknown): string {
