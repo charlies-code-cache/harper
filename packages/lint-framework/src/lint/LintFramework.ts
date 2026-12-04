@@ -103,15 +103,12 @@ const PAGE_EVENTS = [
 ];
 
 /**
- * Harper Plus: minimum pause after typing before a fresh lint pass runs, regardless of the
- * user's delay setting (which defaults to 0 and otherwise lints on every keystroke).
- */
-const MIN_TYPING_LINT_DELAY_MS = 600;
-/**
  * Harper Plus: while the user typed within this window, lints touching the caret (the word
- * being typed) are hidden so half-written words are not flagged.
+ * being typed) are hidden so half-written words are not flagged. Same pause as the harper+
+ * Obsidian plugin (TYPING_PAUSE_MS in obsidian-plugin/src/State.ts), which also lints on every
+ * keystroke with no extra debounce.
  */
-const TYPING_IDLE_MS = 1200;
+const TYPING_IDLE_MS = 3000;
 
 /** True when an event is the user actually editing text (not scrolling, focusing, or moving the caret). */
 function isTypingEvent(event: unknown): boolean {
@@ -334,13 +331,8 @@ export default class LintFramework {
 	}
 
 	async requestLintUpdate(immediate = false): Promise<void> {
-		const userDelay = (await this.actions.getDelay?.()) ?? 0;
-		// Keystrokes always get at least a short pause; other events honor the user's setting.
-		const sinceTyping = Date.now() - this.lastTypingAt;
-		const typingRemaining = MIN_TYPING_LINT_DELAY_MS - sinceTyping;
-		const userRemaining = userDelay - (Date.now() - this.lastInputAt);
-		const delay = Math.max(userDelay, typingRemaining > 0 ? MIN_TYPING_LINT_DELAY_MS : 0);
-		const remainingDelay = Math.max(userRemaining, typingRemaining);
+		const delay = (await this.actions.getDelay?.()) ?? 0;
+		const remainingDelay = delay - (Date.now() - this.lastInputAt);
 
 		// Extend the delay if there is one in effect (this is the debounce behavior).
 		if (!immediate && delay > 0 && remainingDelay > 0) {
