@@ -144,7 +144,8 @@ function suggestionToReplacementText(
 	}
 }
 
-function replaceValue(
+/** Replace a span of an editable's text the way its editor expects. */
+export function replaceValue(
 	el: HTMLElement,
 	span: { start: number; end: number },
 	replacementText: string,
@@ -183,7 +184,7 @@ function replaceFormElementValue(
 type Offsets = { start: number; end: number };
 
 /** The editor's selection as text offsets, or null when it has no selection inside it. */
-function selectionOffsets(el: HTMLElement): Offsets | null {
+export function selectionOffsets(el: HTMLElement): Offsets | null {
 	if (isFormEl(el)) {
 		const field = el as HTMLTextAreaElement | HTMLInputElement;
 		if (field.selectionStart == null || field.selectionEnd == null) return null;
@@ -218,7 +219,9 @@ function restoreSelectionOnHistory(
 ) {
 	if (!before) return;
 	const delta = insertedLength - (span.end - span.start);
-	const mapPos = (p: number) => (p <= span.start ? p : p >= span.end ? p + delta : span.start);
+	// A caret that was inside the replaced text ends up after the new text on redo.
+	const mapPos = (p: number) =>
+		p <= span.start ? p : p >= span.end ? p + delta : span.start + insertedLength;
 	const after = { start: mapPos(before.start), end: mapPos(before.end) };
 	let expect: 'historyUndo' | 'historyRedo' = 'historyUndo';
 
@@ -289,7 +292,7 @@ function replaceDraftValue(
 }
 
 /** Focus the editor and select the span, without scrolling (the caller scrolls the lint into view). */
-function selectSpan(el: HTMLElement, span: { start: number; end: number }) {
+export function selectSpan(el: HTMLElement, span: { start: number; end: number }) {
 	if (isFormEl(el)) {
 		el.focus({ preventScroll: true });
 		el.setSelectionRange(span.start, span.end);

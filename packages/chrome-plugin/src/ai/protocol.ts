@@ -20,6 +20,8 @@ export type AiRequest =
 			/** The rewrite goal; a plain fix for `problem` when absent. */
 			goal?: RewriteGoal;
 			priority: Priority;
+			/** Asked for by a rewrite command, which works with "AI rewrites" on cards turned off. */
+			command?: boolean;
 	  }
 	/** The background's status for a fix rewrite without queuing one (Obsidian's `ai.peek`). */
 	| { kind: 'aiPeekRewrites'; target: string; goal: RewriteGoal }
@@ -29,7 +31,13 @@ export type AiRequest =
 	| { kind: 'aiListOpenRouterModels' }
 	| { kind: 'aiTest' }
 	/** Obsidian's automatic tone check of the open note; here the focused text field. */
-	| { kind: 'aiTone'; domain: string; text: string }
+	| {
+			kind: 'aiTone';
+			domain: string;
+			text: string;
+			/** Asked for by the "Detect tone" command: always runs, like Obsidian's `announce`. */
+			announce?: boolean;
+	  }
 	/** OpenRouter spend since the browser started (Obsidian shows it under the OpenRouter settings). */
 	| { kind: 'aiSpend' };
 

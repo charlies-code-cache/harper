@@ -1,6 +1,6 @@
 import type { LintOptions } from 'harper.js';
 import { type Box, clipLintBox, closestBox, type IgnorableLintBox, visibleClipBox } from './Box';
-import CardPopupHandler, { type LintCommand } from './CardPopupHandler';
+import CardPopupHandler, { type AiCommand, type LintCommand } from './CardPopupHandler';
 import { isGoogleDocsTarget } from './computeLintBoxes/googleDocsUtilities';
 import computeLintBoxes from './computeLintBoxes/index';
 import { isHeading, isVisible, lintText } from './domUtils';
@@ -72,6 +72,10 @@ export function hotkeyMatches(event: KeyboardEvent, hotkey: Hotkey | undefined):
 	);
 }
 
+function isAiCommand(command: LintCommand): command is AiCommand {
+	return command.startsWith('ai');
+}
+
 type FrameworkActions = {
 	ignoreLint?: (hash: string) => Promise<void>;
 	getActivationKey?: () => Promise<ActivationKey>;
@@ -87,6 +91,8 @@ type FrameworkActions = {
 	aiCard?: AiCardProvider;
 	/** Obsidian's "Toggle automatic grammar checking": pause or resume Harper here. */
 	toggleAutoLint?: () => Promise<void>;
+	/** Run a harper+ AI command. Returns whether it applied here, so the key can be consumed. */
+	runAiCommand?: (command: AiCommand) => boolean;
 };
 
 /** Events on an input (any kind) that can trigger a re-render. */
@@ -271,6 +277,11 @@ export default class LintFramework {
 		this.errorPanel?.setTone(tone);
 	}
 
+	/** Obsidian's `Notice` (card style only). */
+	public showNotice(text: string, duration?: number): void {
+		this.cardHandler?.showNotice(text, duration);
+	}
+
 	/** Re-measure highlights after the page moved text without editing it. */
 	public refreshLayout(): void {
 		this.requestRender();
@@ -286,6 +297,7 @@ export default class LintFramework {
 
 	/** Run an Obsidian-style command. Returns whether it did anything (card style only). */
 	public runCommand(command: LintCommand): boolean {
+		if (isAiCommand(command)) return this.actions.runAiCommand?.(command) ?? false;
 		switch (command) {
 			case 'toggleAutoLint':
 				if (!this.actions.toggleAutoLint) return false;

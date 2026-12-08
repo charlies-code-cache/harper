@@ -8,12 +8,13 @@ import {
 } from '@hp-ai/aiUi';
 import { wordDiff } from '@hp-ai/diff';
 import { type FindingType, findingLabel, goalKey, type RewriteGoal } from '@hp-ai/prompts';
-import { type AiSettings, withAiDefaults } from '@hp-ai/settings';
+import { type AiSettings, TONES, withAiDefaults } from '@hp-ai/settings';
 import { lineAround, sentenceAround } from '@hp-ai/text';
 import { SuggestionKind } from 'harper.js';
 import type {
 	ActiveHighlight,
 	AiCardSection,
+	AiCommand,
 	AiRewriteSection,
 	IgnorableLintBox,
 	ProviderLintOptions,
@@ -21,7 +22,9 @@ import type {
 	UnpackedLint,
 	UnpackedLintGroups,
 } from 'lint-framework';
+import { editableField, focusedField, selectionOrLine } from './editSelection';
 import { AI_SETTINGS_KEY, type AiRequest, type AiResponse, type WireFinding } from './protocol';
+import { openRewriteModal } from './rewriteModal';
 
 /** Rule names for AI findings; lint-framework hides "Report" for anything with this prefix. */
 export const AI_RULE_PREFIX = 'HarperPlus';
@@ -399,7 +402,7 @@ function rewriteKey(target: string, goal: RewriteGoal): string {
 
 function poll(
 	key: string,
-	job: RewriteJob & { goal?: RewriteGoal },
+	job: RewriteJob & { goal?: RewriteGoal; command?: boolean },
 	priority: Priority,
 	onDone?: () => void,
 ) {
@@ -585,45 +588,51 @@ export function aiCardSection(
 
 // ---------- Tone detection ----------
 
-/** The editable a tone check reads: a textarea or the outermost contenteditable host. */
-function toneField(target: EventTarget | null): HTMLElement | null {
-	if (target instanceof HTMLTextAreaElement) return target;
-	let el =
-		target instanceof HTMLElement ? target : ((target as Node | null)?.parentElement ?? null);
-	if (!el?.isContentEditable) return null;
-	while (el.parentElement?.isContentEditable) el = el.parentElement;
-	return el;
-}
-
 function fieldText(el: HTMLElement): string {
-	return el instanceof HTMLTextAreaElement ? el.value : el.innerText;
+	return el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement
+		? el.value
+		: el.innerText;
 }
 
 /**
  * Obsidian's tone status bar item for the open note, for the text field being written in: checks
  * the tone 4 s after typing stops (500 ms after focusing a field), shows "Tone: ..." while the
  * model works and the top tones once it answers. Off with "Tone detection" or the AI switch.
+ *
+ * Returns the "Detect tone" command, which checks `el` now and announces the result in a notice.
  */
-export function watchTone(show: (badge: ToneBadge | null) => void) {
+export function watchTone(
+	show: (badge: ToneBadge | null) => void,
+	notify: (text: string, duration?: number) => void,
+): (el: HTMLElement) => void {
 	let field: HTMLElement | null = null;
 	let timer: ReturnType<typeof setTimeout> | null = null;
+	/** The command asked for the check under way. */
+	let announce = false;
 
 	const detect = async () => {
 		if (field == null || !field.isConnected) return;
-		if (!settings.enabled || !settings.toneDetection) {
+		if (!settings.enabled || !(settings.toneDetection || announce)) {
 			show(null);
 			return;
 		}
+		const announced = announce;
 		const body = fieldText(field)
 			.replace(/^---\n[\s\S]*?\n---\n/, '')
 			.trim();
 		if (body.split(/\s+/).length < 12) {
+			if (announced) notify('Write a bit more before detecting tone.');
+			announce = false;
 			show(null);
 			return;
 		}
 		const domain = window.location.hostname.replace(/^www\./, '');
-		const res = await send({ kind: 'aiTone', domain, text: body });
+		const res = await send({ kind: 'aiTone', domain, text: body, announce: announced });
 		const status = res?.kind === 'aiTone' ? res.status : null;
+		if (status?.state !== 'pending') announce = false;
+		if (announced && (status == null || status.state === 'error')) {
+			notify(`Tone detection failed: ${status?.message ?? 'Harper is off on this site'}`);
+		}
 		// Not allowed right now (battery, site off): leave the item as it is, like Obsidian.
 		if (status == null || status.state === 'error') return;
 		if (status.state === 'pending') {
@@ -631,11 +640,13 @@ export function watchTone(show: (badge: ToneBadge | null) => void) {
 			return;
 		}
 		const t = status.value;
-		show({
-			text: `Tone: ${toneSummary(t.tones, t.formality)}`,
-			title: t.summary,
-			details: `Tone: ${t.tones.join(', ') || 'unclear'}\nFormality: ${t.formality}\nConfidence: ${t.confidence}\n${t.summary}\n\nTo change it, open a suggestion and use "Change the tone".`,
-		});
+		const details = `Tone: ${t.tones.join(', ') || 'unclear'}\nFormality: ${t.formality}\nConfidence: ${t.confidence}\n${t.summary}\n\nTo change it, open a suggestion and use "Change the tone".`;
+		show(
+			settings.toneDetection
+				? { text: `Tone: ${toneSummary(t.tones, t.formality)}`, title: t.summary, details }
+				: null,
+		);
+		if (announced) notify(details, 12000);
 	};
 
 	const schedule = (el: HTMLElement, delay: number) => {
@@ -651,7 +662,7 @@ export function watchTone(show: (badge: ToneBadge | null) => void) {
 	document.addEventListener(
 		'input',
 		(e) => {
-			const el = toneField(e.target);
+			const el = editableField(e.target);
 			if (el) schedule(el, 4000);
 		},
 		true,
@@ -659,7 +670,7 @@ export function watchTone(show: (badge: ToneBadge | null) => void) {
 	document.addEventListener(
 		'focusin',
 		(e) => {
-			const el = toneField(e.target);
+			const el = editableField(e.target);
 			if (el && el !== field) schedule(el, 500);
 		},
 		true,
@@ -673,4 +684,56 @@ export function watchTone(show: (badge: ToneBadge | null) => void) {
 		if (!next.enabled || !next.toneDetection) show(null);
 		else if (field) schedule(field, 500);
 	});
+
+	return (el) => {
+		if (timer) clearTimeout(timer);
+		field = el;
+		announce = true;
+		void detect();
+	};
+}
+
+// ---------- Commands ----------
+
+/** Rewrites asked for by a command: allowed with card rewrites off, and an old error is retried. */
+const commandEngine: RewriteEngine = {
+	...proxyEngine,
+	requestRewrites(target, context, goal, priority) {
+		const key = rewriteKey(target, goal);
+		const cached = rewriteCache.get(key);
+		if (cached && cached.state !== 'error') return { key, status: cached };
+		rewriteCache.delete(key);
+		const problem = goal.kind === 'fix' ? goal.problem : '';
+		poll(key, { target, context, problem, goal, command: true }, priority);
+		return { key, status: { state: 'pending' } };
+	},
+};
+
+/**
+ * The Obsidian plugin's AI commands, on the focused text field. Returns false, leaving the key to
+ * the page, when AI is off or no text field has focus (Obsidian's `editorCheckCallback`).
+ */
+export function runAiCommand(
+	command: AiCommand,
+	notify: (text: string) => void,
+	detectTone: (el: HTMLElement) => void,
+): boolean {
+	const field = settings.enabled ? focusedField() : null;
+	if (field == null) return false;
+	if (command === 'aiDetectTone') {
+		detectTone(field);
+		return true;
+	}
+	const tone = TONES.find((t) => command === `aiTone:${t}`);
+	if (command !== 'aiRewrite' && !(tone && settings.toneRewrites)) return false;
+	const sel = selectionOrLine(field);
+	if (sel == null) {
+		notify('Select some text (or put the cursor on a line) to rewrite.');
+		return true;
+	}
+	const goal: RewriteGoal = tone
+		? { kind: 'tone', tone }
+		: { kind: 'fix', problem: 'Improve clarity and flow.' };
+	openRewriteModal(commandEngine, sel, goal, notify);
+	return true;
 }

@@ -31,7 +31,11 @@ export type LintCommand =
 	| 'apply3'
 	| 'addToDictionary'
 	| 'ignore'
-	| 'dismiss';
+	| 'dismiss'
+	| AiCommand;
+
+/** The harper+ AI commands, run by the host through `runAiCommand`. */
+export type AiCommand = 'aiRewrite' | 'aiDetectTone' | `aiTone:${string}`;
 
 export type CardPopupActions = LintCardActions & {
 	/** Lint again now, after something that changes the results (dictionary, ignore). */
@@ -104,14 +108,14 @@ export default class CardPopupHandler {
 		return this.open?.keys ?? [];
 	}
 
-	public showNotice(text: string) {
+	public showNotice(text: string, duration = NOTICE_MS) {
 		if (this.notice) clearTimeout(this.notice.timer);
 		this.notice = {
 			text,
 			timer: setTimeout(() => {
 				this.notice = undefined;
 				this.render();
-			}, NOTICE_MS),
+			}, duration),
 		};
 		this.render();
 	}
@@ -567,19 +571,21 @@ function noticeNode(text: string) {
 			attributes: { role: 'status' },
 			style: {
 				position: 'fixed',
-				top: '16px',
-				right: '16px',
+				top: '32px',
+				right: '10px',
 				zIndex: '5001',
-				maxWidth: 'min(360px, calc(100vw - 32px))',
-				padding: '10px 16px',
+				boxSizing: 'border-box',
+				width: '300px',
+				maxWidth: 'calc(100vw - 20px)',
+				padding: '8px 12px',
 				borderRadius: '8px',
-				background: 'rgba(34,34,34,0.92)',
-				color: '#ffffff',
+				background: 'rgba(0,0,0,0.9)',
+				color: '#fafafa',
 				fontFamily:
 					'ui-sans-serif,-apple-system,BlinkMacSystemFont,system-ui,"Segoe UI",Roboto,sans-serif',
-				fontSize: '14px',
-				lineHeight: '1.4',
-				boxShadow: '0 2px 8px rgba(0,0,0,0.2)',
+				fontSize: '13px',
+				lineHeight: '1.3',
+				whiteSpace: 'pre-line',
 				pointerEvents: 'auto',
 			},
 		},

@@ -1,4 +1,5 @@
 <script lang="ts">
+import { TONES } from '@hp-ai/settings';
 import { Button, Card, Input, Select, Textarea } from 'components';
 import {
 	Dialect,
@@ -11,13 +12,13 @@ import { tick } from 'svelte';
 import logo from '/logo.png';
 import ProtocolClient from '../ProtocolClient';
 import type { DomainStatus, Hotkey, WeirpackMeta } from '../protocol';
+import SiteAccessBanner from '../SiteAccessBanner.svelte';
 import { getUiSettings, setUiSetting } from '../uiSettings';
+import AiSettings from './AiSettings.svelte';
+import DesktopSync from './DesktopSync.svelte';
 import HotkeyPicker from './HotkeyPicker.svelte';
 import OnOffToggle from './OnOffToggle.svelte';
 import StructuredRuleSettings from './StructuredRuleSettings.svelte';
-import AiSettings from './AiSettings.svelte';
-import DesktopSync from './DesktopSync.svelte';
-import SiteAccessBanner from '../SiteAccessBanner.svelte';
 
 /** The Obsidian plugin's commands, in its command palette order. */
 const COMMANDS: { id: LintCommand; label: string }[] = [
@@ -32,6 +33,12 @@ const COMMANDS: { id: LintCommand; label: string }[] = [
 	{ id: 'addToDictionary', label: 'Add current word to dictionary' },
 	{ id: 'ignore', label: 'Ignore focused diagnostic' },
 	{ id: 'dismiss', label: 'Dismiss focused suggestion tooltip' },
+	{ id: 'aiRewrite', label: 'Rewrite selection or line with AI' },
+	...TONES.map((tone) => ({
+		id: `aiTone:${tone}` as const,
+		label: `Rewrite selection or line: more ${tone}`,
+	})),
+	{ id: 'aiDetectTone', label: 'Detect tone of the current note' },
 ];
 
 let loaded = $state(false);

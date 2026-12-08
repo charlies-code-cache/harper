@@ -102,7 +102,8 @@ export async function handleAiRequest(
 			return { kind: 'aiScan', findings };
 		}
 		case 'aiRewrites': {
-			if (!settings.enabled || !settings.rewrites || !(await domainAllowed(req.domain))) {
+			const on = settings.enabled && (settings.rewrites || req.command);
+			if (!on || !(await domainAllowed(req.domain))) {
 				return { kind: 'aiRewrites', status: { state: 'error', message: 'AI rewrites are off' } };
 			}
 			if (req.priority === 'prefetch' && !engine.backgroundAllowed()) {
@@ -147,16 +148,12 @@ export async function handleAiRequest(
 		case 'aiSpend':
 			return { kind: 'aiSpend', usd: engine.sessionCost };
 		case 'aiTone': {
-			// Obsidian's scheduleTone/detectTone: automatic checks are background work.
-			if (
-				!settings.enabled ||
-				!settings.toneDetection ||
-				!engine.backgroundAllowed() ||
-				!(await domainAllowed(req.domain))
-			) {
+			// Obsidian's scheduleTone/detectTone: automatic checks are background work, the command is not.
+			const allowed = req.announce || (settings.toneDetection && engine.backgroundAllowed());
+			if (!settings.enabled || !allowed || !(await domainAllowed(req.domain))) {
 				return { kind: 'aiTone', status: null };
 			}
-			const { key, status } = engine.requestTone(req.text, 'tone');
+			const { key, status } = engine.requestTone(req.text, req.announce ? 'hover' : 'tone');
 			const tabId = sender?.tab?.id;
 			if (status.state === 'pending' && tabId != null) {
 				const frameId = sender?.frameId ?? 0;

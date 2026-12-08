@@ -12,6 +12,7 @@ import {
 	disableAiRule,
 	ignoreAiFinding,
 	onAiFindingsChanged,
+	runAiCommand,
 	watchTone,
 	withAiLints,
 } from '../ai/contentAi';
@@ -61,6 +62,7 @@ const fw = new LintFramework(
 		},
 		aiRewrites: aiRewriteSection,
 		aiCard: aiCardSection,
+		runAiCommand: (command) => runAiCommand(command, notify, detectTone),
 		// Same switch as the toolbar popup's power button for this site.
 		toggleAutoLint: async () => {
 			const domain = window.location.hostname.replace(/^www\./, '');
@@ -76,7 +78,8 @@ onAiFindingsChanged(
 	() => fw.update(),
 	() => fw.isCardOpen(),
 );
-watchTone((tone) => fw.setTone(tone));
+const notify = (text: string, duration?: number) => fw.showNotice(text, duration);
+const detectTone = watchTone((tone) => fw.setTone(tone), notify);
 
 /** An empty or invalid mask checks everything, rather than failing the whole lint. */
 function validMask(mask: string): string | undefined {
