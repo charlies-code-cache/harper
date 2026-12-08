@@ -10,10 +10,7 @@ test('Styles the suggestion popup on a page with a strict style-src', async ({ p
 	expect(await clickHarperHighlight(page)).toBe(true);
 
 	// Without its stylesheet the popup is laid out in the page flow instead of floating.
-	const popup = page.locator('.harper-popup');
+	const popup = page.locator('.harper-card');
 	await expect(popup).toHaveCSS('position', 'fixed');
-	await expect(page.locator('.harper-container')).toHaveCSS(
-		'background-color',
-		'rgb(255, 255, 255)',
-	);
+	await expect(popup.locator('.hp-card')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
 });

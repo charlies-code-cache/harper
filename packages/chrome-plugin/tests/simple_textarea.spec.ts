@@ -189,6 +189,29 @@ test('Scrolls correctly', async ({ page }) => {
 	]);
 });
 
+test('Holds back only the word being typed, not the one after the caret', async ({ page }) => {
+	await page.goto(TEST_PAGE_URL);
+	const editor = getTextarea(page);
+	await replaceEditorContent(editor, 'This is an test');
+	await expect(getHarperHighlights(page)).toHaveCount(1, { timeout: 30000 });
+
+	await editor.evaluate((el: HTMLTextAreaElement) => {
+		el.setSelectionRange('This is '.length, 'This is '.length);
+	});
+	await editor.pressSequentially('really ');
+	// The word at the caret would stay hidden for 3 seconds.
+	await expect(getHarperHighlights(page)).toHaveCount(1, { timeout: 2000 });
+
+	await editor.evaluate((el: HTMLTextAreaElement) => {
+		el.setSelectionRange('This is really an'.length, 'This is really an'.length);
+	});
+	await editor.press('Backspace');
+	await editor.pressSequentially('n');
+	await page.waitForTimeout(1000);
+	await expect(getHarperHighlights(page)).toHaveCount(0, { timeout: 1 });
+	await expect(getHarperHighlights(page)).toHaveCount(1, { timeout: 10000 });
+});
+
 test.describe('textarea lint delay', () => {
 	test.skip(
 		({ browserName }) => browserName === 'firefox',

@@ -494,7 +494,9 @@ export async function testCanBlockRuleSuggestion(
 		const opened = await clickHarperHighlight(page);
 		expect(opened).toBe(true);
 
-		await page.getByTitle('Disable ModalOf').click();
+		const row = (label: string) => page.locator('.harper-card .hp-row', { hasText: label });
+		await row('See more').click();
+		await row('Disable this rule').click();
 
 		await assertHarperHighlightBoxes(page, []);
 		await expect(editor).toBeFocused();

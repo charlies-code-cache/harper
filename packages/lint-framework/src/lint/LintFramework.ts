@@ -5,7 +5,7 @@ import { isGoogleDocsTarget } from './computeLintBoxes/googleDocsUtilities';
 import computeLintBoxes from './computeLintBoxes/index';
 import { isHeading, isVisible, lintText } from './domUtils';
 import ErrorPanel, { type ToneBadge } from './ErrorPanel';
-import { getCaretPosition, getCMRoot } from './editorUtils';
+import { charBeforeCaret, getCaretPosition, getCMRoot } from './editorUtils';
 import { getGoogleDocsLintWindows, MAX_LINT_TEXT_LENGTH } from './googleDocsLintWindows';
 import Highlights, { type UnderlineStyle } from './Highlights';
 import type { AiCardProvider } from './LintCard';
@@ -115,6 +115,8 @@ const PAGE_EVENTS = [
  * keystroke with no extra debounce.
  */
 const TYPING_IDLE_MS = 3000;
+/** Obsidian's `WORD_CHAR`: a word is being typed only when one of these is before the caret. */
+const WORD_CHAR = /[\p{L}\p{N}'’-]/u;
 
 /** True when an event is the user actually editing text (not scrolling, focusing, or moving the caret). */
 function isTypingEvent(event: unknown): boolean {
@@ -690,7 +692,7 @@ export default class LintFramework {
 				);
 			});
 			// While typing, hide lints at the caret: the word there is probably unfinished.
-			if (this.isTyping()) {
+			if (this.isTyping() && WORD_CHAR.test(charBeforeCaret() ?? 'a')) {
 				const caret = getCaretPosition();
 				if (caret != null) {
 					boxes = boxes.filter((box) => !touchesCaret(box, caret));

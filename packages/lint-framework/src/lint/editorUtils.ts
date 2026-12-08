@@ -118,6 +118,16 @@ export function getTrixRoot(el: SourceElement): SourceElement | null {
 	return findAncestor(el, (node: SourceElement) => node.nodeName == 'TRIX-EDITOR');
 }
 
+/** The character before the collapsed caret, or null when it cannot be read. */
+export function charBeforeCaret(): string | null {
+	const active = document.activeElement;
+	if (active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement) {
+		return active.selectionStart ? active.value[active.selectionStart - 1] : null;
+	}
+	const { anchorNode, anchorOffset } = window.getSelection() ?? {};
+	return anchorNode instanceof Text && anchorOffset ? anchorNode.data[anchorOffset - 1] : null;
+}
+
 /**
  * The caret's on-screen box. With `selectionEdge`, a non-empty selection counts as a caret at that
  * edge (used after a jump has selected a lint); otherwise a selection gives null.

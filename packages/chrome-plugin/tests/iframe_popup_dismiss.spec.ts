@@ -42,7 +42,7 @@ for (const scenario of ['parent', 'prevent-default', 'nested', 'alternating-orig
 		await expect(highlight).toHaveCount(1);
 		await expect(highlight).toBeVisible();
 		const originalHTML = await editor.innerHTML();
-		const suggestion = frame.getByTitle('Click to replace "an" with "a"');
+		const suggestion = frame.getByTitle('Replace with “a”');
 
 		const open = async () => {
 			const box = await highlight.boundingBox();
@@ -56,6 +56,13 @@ for (const scenario of ['parent', 'prevent-default', 'nested', 'alternating-orig
 		await expect(suggestion).toBeHidden();
 		await expect(editor).toHaveText(seed);
 		expect(await editor.innerHTML()).toBe(originalHTML);
+
+		// A card opened by hovering closes once the pointer leaves the frame.
+		const box = await highlight.boundingBox();
+		await page.mouse.move(box!.x + box!.width / 2, box!.y + Math.min(8, box!.height / 2));
+		await expect(suggestion).toBeVisible();
+		await page.locator('#outside').hover();
+		await expect(suggestion).toBeHidden();
 
 		// Outside dismissal must not disable genuine suggestion actions.
 		await open();

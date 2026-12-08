@@ -11,8 +11,6 @@ test.describe('review banner', () => {
 		const popupUrl = `chrome-extension://${extensionId}/popup.html`;
 		await page.goto(popupUrl);
 
-		await page.getByText("Let's start writing").click();
-
 		await expect(page.getByRole('button', { name: /^Turn Harper (on|off)/ })).toBeVisible();
 		await expect(page.getByText('Enjoying Harper? A quick review helps a lot.')).toHaveCount(0);
 	});
@@ -42,8 +40,6 @@ test.describe('review banner', () => {
 			}),
 		);
 		await page.goto(popupUrl);
-
-		await page.getByText("Let's start writing").click();
 
 		await expect(page.getByRole('button', { name: /^Turn Harper (on|off)/ })).toBeVisible();
 		// WASM startup can delay replies; test.slow() does not extend assertion timeouts.

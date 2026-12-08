@@ -60,6 +60,20 @@ type OpenCard = {
 	highlight?: { source: Node; key: string; value: ActiveHighlight };
 };
 
+/** The documents of the frames around this one. Cross-origin ones cannot be listened to. */
+function ancestorDocuments(): Document[] {
+	const documents: Document[] = [];
+	for (let frame: Window = window; frame !== frame.parent; ) {
+		frame = frame.parent;
+		try {
+			documents.push(frame.document);
+		} catch {
+			// An inaccessible document can have an accessible ancestor.
+		}
+	}
+	return documents;
+}
+
 function inflate(box: Box, by: number): Box {
 	return { x: box.x - by, y: box.y - by, width: box.width + by * 2, height: box.height + by * 2 };
 }
@@ -75,6 +89,8 @@ export default class CardPopupHandler {
 	private navigable: IgnorableLintBox[] = [];
 	private boundSources = new Set<EventTarget>();
 	private open: OpenCard | undefined;
+	/** Outer frames listened to while a card is open, kept exactly for cleanup. */
+	private outerDocuments: Document[] | undefined;
 	private hoverEnabled = true;
 	private pending:
 		| { point: [number, number]; movedAt: number; timer: ReturnType<typeof setTimeout> }
@@ -251,6 +267,35 @@ export default class CardPopupHandler {
 		if (this.boxes.some((box) => path.includes(box.source))) return;
 		this.close();
 	};
+
+	/** The card lives inside the frame, so a pointer that left the frame is away from both. */
+	private onFramePointerLeave = () => {
+		if (this.open && !this.open.pinned) this.close();
+	};
+
+	/** Pointer events do not cross iframe boundaries, so a card in a frame needs its own signals. */
+	private syncFrameListeners(open: boolean) {
+		if (window === window.parent || open === (this.outerDocuments !== undefined)) return;
+		if (open) {
+			this.outerDocuments = ancestorDocuments();
+			for (const outer of this.outerDocuments) {
+				outer.addEventListener('pointerdown', this.onDocumentPointerDown, true);
+				outer.addEventListener('pointermove', this.onFramePointerLeave, true);
+			}
+			document.documentElement.addEventListener('pointerleave', this.onFramePointerLeave);
+			window.addEventListener('blur', this.close);
+			window.addEventListener('pagehide', this.close);
+		} else {
+			for (const outer of this.outerDocuments ?? []) {
+				outer.removeEventListener('pointerdown', this.onDocumentPointerDown, true);
+				outer.removeEventListener('pointermove', this.onFramePointerLeave, true);
+			}
+			this.outerDocuments = undefined;
+			document.documentElement.removeEventListener('pointerleave', this.onFramePointerLeave);
+			window.removeEventListener('blur', this.close);
+			window.removeEventListener('pagehide', this.close);
+		}
+	}
 
 	private onKeyDown = (event: KeyboardEvent) => {
 		if (event.key === 'Escape' && this.open) {
@@ -528,6 +573,7 @@ export default class CardPopupHandler {
 		if (this.notice) children.push(noticeNode(this.notice.text));
 		this.renderBox.render(h('div', {}, children));
 
+		this.syncFrameListeners(this.open !== undefined);
 		const visible = children.length > 0;
 		if (visible) {
 			if (this.open) {
