@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { getHarperHighlights, replaceEditorContent } from './testUtils';
+import { clickHarperHighlight, getHarperHighlights, replaceEditorContent } from './testUtils';
 
 const TEXT = 'This is an test of the checker.';
 
@@ -38,3 +38,23 @@ for (const id of ['plain', 'centered']) {
 		expect(box.y).toBeLessThan(editorBox.y + 20);
 	});
 }
+
+test("Keeps the page's text styles out of the card and the launcher.", async ({ page }) => {
+	await page.goto('http://localhost:8081/inherited_text_styles.html');
+	await replaceEditorContent(page.locator('#plain'), TEXT);
+	await expect(getHarperHighlights(page)).toHaveCount(1, { timeout: 24000 });
+
+	const plain = {
+		'letter-spacing': 'normal',
+		'word-spacing': '0px',
+		'text-indent': '0px',
+		'text-transform': 'none',
+		'font-style': 'normal',
+	};
+	const launcher = page.locator('.harper-launcher');
+	for (const [name, value] of Object.entries(plain)) await expect(launcher).toHaveCSS(name, value);
+
+	expect(await clickHarperHighlight(page, 'an')).toBe(true);
+	const row = page.locator('.harper-card .hp-row').first();
+	for (const [name, value] of Object.entries(plain)) await expect(row).toHaveCSS(name, value);
+});

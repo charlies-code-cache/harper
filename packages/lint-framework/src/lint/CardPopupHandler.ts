@@ -617,6 +617,9 @@ function noticeNode(text: string) {
 			key: 'harper-notice',
 			attributes: { role: 'status' },
 			style: {
+				all: 'initial',
+				direction: 'ltr',
+				display: 'block',
 				position: 'fixed',
 				top: '32px',
 				right: '10px',

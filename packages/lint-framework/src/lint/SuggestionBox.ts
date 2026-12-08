@@ -5,6 +5,7 @@ import { h, type VNode } from 'virtual-dom';
 import bookDownSvg from '../assets/bookDownSvg';
 import type { Box, IgnorableLintBox } from './Box';
 import { type LintKind, lintKindColor } from './lintKindColor';
+import { isolateCss } from './RenderBox';
 import type { UnpackedLint, UnpackedSuggestion } from './unpackLint';
 
 const settingsIconSvg = icon(faSliders).html.join('');
@@ -467,6 +468,7 @@ function styleTag(kind: LintKind) {
 		'style',
 		{ id: 'harper-suggestion-style' },
 		`
+${isolateCss('.harper-popup')}
 .harper-popup, .harper-popup * { box-sizing:border-box; }
 .harper-popup {
  position:fixed; z-index:5000; visibility:hidden; pointer-events:none;
@@ -494,7 +496,7 @@ function styleTag(kind: LintKind) {
 .harper-body { padding:8px 10px; font-size:12px; line-height:17px; color:#57606a; overflow-wrap:anywhere; }
 .harper-body p { margin:0; }
 .harper-body p + p { margin-top:8px; }
-.harper-body code { text-decoration:underline solid ${lintKindColor(kind)} 2px; padding:0.125rem; border-radius:0.25rem; }
+.harper-body code { text-decoration:underline solid ${lintKindColor(kind)} 2px; padding:2px; border-radius:4px; }
 .harper-actions { display:flex; flex-wrap:wrap; gap:6px; padding:0 10px 8px; }
 .harper-btn {
  display:inline-flex; align-items:center; justify-content:center; gap:4px;

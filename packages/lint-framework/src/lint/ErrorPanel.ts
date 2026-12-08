@@ -13,10 +13,11 @@ import {
 	OBSIDIAN_THEME_CSS,
 } from './LintCard';
 import { type LintKind, lintKindColor } from './lintKindColor';
-import RenderBox from './RenderBox';
+import RenderBox, { isolateCss } from './RenderBox';
 
 const PANEL_CSS = `
 ${OBSIDIAN_THEME_CSS}
+${isolateCss('.harper-ep')}
 .harper-ep, .harper-ep * { box-sizing:border-box; }
 .harper-ep { font-family:var(--harper-font); font-size:14px; line-height:1.5; color:var(--harper-text); text-align:left; }
 .harper-ep button { font:inherit; color:inherit; }

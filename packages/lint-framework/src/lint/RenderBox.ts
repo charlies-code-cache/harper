@@ -12,6 +12,16 @@ export const FIXED_FRAME_MARKER_ID = 'harper-fixed-frame';
 /** The on-screen origin and scale of `position: fixed` content inside a render box. */
 export type FixedFrame = { x: number; y: number; scaleX: number; scaleY: number };
 
+/**
+ * A shadow root keeps the page's rules out, but inherited properties (`letter-spacing`,
+ * `text-transform`, `font-style`, ...) still come in through the host. Put this rule before the
+ * other rules of a root element in a render box; `all` does not cover `direction`.
+ * `pointer-events` stays inherited because the hosts use it to let clicks through.
+ */
+export function isolateCss(selector: string): string {
+	return `${selector} { all:initial; direction:ltr; display:block; pointer-events:inherit; }`;
+}
+
 /** Wraps `virtual-dom` to create a box that is unaffected by the style of the rest of the page. */
 export default class RenderBox {
 	/** The node we reattach into if a host is removed by editor-managed DOM updates. */

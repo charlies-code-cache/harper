@@ -2,6 +2,7 @@ import { SuggestionKind } from 'harper.js';
 import { h, type VNode } from 'virtual-dom';
 import type { Box, IgnorableLintBox } from './Box';
 import { lintKindColor } from './lintKindColor';
+import { isolateCss } from './RenderBox';
 import type { UnpackedSuggestion } from './unpackLint';
 import { wordDiff } from './wordDiff';
 
@@ -353,8 +354,8 @@ export const DIAGNOSTIC_CSS = `
 .harper-diag-text { margin-top:8px; overflow-wrap:anywhere; }
 .harper-diag-text p { display:inline; margin:0; padding:0; }
 .harper-diag-text code {
- font-family:var(--harper-mono); border-radius:.25rem; background-color:var(--harper-bg);
- border:1px solid var(--harper-code-border); padding:.25rem;
+ font-family:var(--harper-mono); border-radius:4px; background-color:var(--harper-bg);
+ border:1px solid var(--harper-code-border); padding:4px;
 }
 .harper-diag-actions { display:flex; flex-wrap:wrap; justify-content:flex-start; gap:8px; }
 .harper-diag-action {
@@ -387,6 +388,7 @@ const CARD_CSS = `
   --hp-bg:#1c1c1c; --hp-text:#dadada; --hp-muted:#b3b3b3; --hp-border:#363636; --hp-hover:rgba(218,218,218,0.075); --hp-button:#333333;
  }
 }
+${isolateCss('.harper-card')}
 .harper-card, .harper-card * { box-sizing:border-box; }
 .harper-card {
  position:fixed; z-index:5000; visibility:hidden; pointer-events:auto;

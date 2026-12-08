@@ -1,7 +1,7 @@
 import { h } from 'virtual-dom';
 import { nonEditableAncestor } from './domUtils';
 import { OBSIDIAN_THEME_CSS } from './LintCard';
-import RenderBox from './RenderBox';
+import RenderBox, { isolateCss } from './RenderBox';
 
 /** Obsidian's modal, with its theme variables resolved (default theme, light and dark). */
 const MODAL_CSS = `
@@ -18,6 +18,7 @@ ${OBSIDIAN_THEME_CSS}
   --modal-shadow:0 1.8px 7.3px rgba(0,0,0,0.07), 0 6.3px 24.7px rgba(0,0,0,0.114), 0 30px 90px rgba(0,0,0,0.2);
  }
 }
+${isolateCss('.modal-container')}
 .modal-container, .modal-container * { box-sizing:border-box; }
 .modal-container {
  position:fixed; inset:0; z-index:5002; display:flex; align-items:center; justify-content:center; pointer-events:auto;
