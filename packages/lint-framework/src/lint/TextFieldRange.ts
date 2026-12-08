@@ -62,7 +62,9 @@ export default class TextFieldRange {
 		const mirror = document.createElement('div');
 		mirror.className = 'harper-textfield-mirror';
 
-		// Copy necessary computed styles from the field (affecting text layout)
+		// Copy necessary computed styles from the field (affecting text layout).
+		// The mirror is a child of <body>, so any inherited property missing here takes the page's
+		// value, while browsers reset most of them on text fields.
 		const computed: CSSStyleDeclaration = window.getComputedStyle(field);
 		const propertiesToCopy: Array<
 			ConditionalKeys<Pick<CSSStyleDeclaration, WritableKeysOf<CSSStyleDeclaration>>, string>
@@ -71,9 +73,33 @@ export default class TextFieldRange {
 			'fontSize',
 			'fontWeight',
 			'fontStyle',
+			'fontStretch',
+			'fontKerning',
+			'fontSizeAdjust',
+			'fontOpticalSizing',
+			'fontFeatureSettings',
+			'fontVariationSettings',
+			'fontVariantAlternates',
+			'fontVariantCaps',
+			'fontVariantEastAsian',
+			'fontVariantLigatures',
+			'fontVariantNumeric',
+			'fontVariantPosition',
 			'letterSpacing',
+			'wordSpacing',
 			'lineHeight',
 			'textTransform',
+			'textAlign',
+			'textAlignLast',
+			'textIndent',
+			'textRendering',
+			'tabSize',
+			'wordBreak',
+			'lineBreak',
+			'hyphens',
+			'direction',
+			'unicodeBidi',
+			'writingMode',
 			'paddingTop',
 			'paddingRight',
 			'paddingBottom',
@@ -105,11 +131,18 @@ export default class TextFieldRange {
 			// Without one they compute to 0 and every range lands one border-width up and left.
 			borderStyle: 'solid',
 			borderColor: 'transparent',
-			whiteSpace: field.tagName.toLowerCase() === 'textarea' ? 'pre-wrap' : 'pre',
+			// A textarea's own value, since `wrap="off"` turns wrapping off.
+			whiteSpace: field instanceof HTMLTextAreaElement ? computed.whiteSpace : 'pre',
 			wordWrap: 'break-word',
 			visibility: 'hidden',
 			position: 'absolute',
 			pointerEvents: 'none',
+			// Keep page rules for plain divs from moving or resizing the mirror.
+			margin: '0',
+			minWidth: '0',
+			maxWidth: 'none',
+			minHeight: '0',
+			maxHeight: 'none',
 		});
 
 		const text = document.createTextNode('');
