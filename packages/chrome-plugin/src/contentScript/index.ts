@@ -1,5 +1,6 @@
 import '@webcomponents/custom-elements';
 import {
+	type AiCommand,
 	getClosestBlockAncestor,
 	isVisible,
 	LintFramework,
@@ -12,10 +13,12 @@ import {
 	disableAiRule,
 	ignoreAiFinding,
 	onAiFindingsChanged,
+	onMenuCommand,
 	runAiCommand,
 	watchTone,
 	withAiLints,
 } from '../ai/contentAi';
+import { trackMenuTarget } from '../ai/menuTarget';
 import isSubstack from '../isSubstack';
 import isWordPress from '../isWordPress';
 import ProtocolClient from '../ProtocolClient';
@@ -62,7 +65,7 @@ const fw = new LintFramework(
 		},
 		aiRewrites: aiRewriteSection,
 		aiCard: aiCardSection,
-		runAiCommand: (command) => runAiCommand(command, notify, detectTone),
+		runAiCommand: runCommand,
 		// Same switch as the toolbar popup's power button for this site.
 		toggleAutoLint: async () => {
 			const domain = window.location.hostname.replace(/^www\./, '');
@@ -80,6 +83,15 @@ onAiFindingsChanged(
 );
 const notify = (text: string, duration?: number) => fw.showNotice(text, duration);
 const detectTone = watchTone((tone) => fw.setTone(tone), notify);
+const selectClickedWord = trackMenuTarget();
+onMenuCommand((command) => {
+	selectClickedWord();
+	runCommand(command);
+});
+
+function runCommand(command: AiCommand): boolean {
+	return runAiCommand(command, notify, detectTone);
+}
 
 /** An empty or invalid mask checks everything, rather than failing the whole lint. */
 function validMask(mask: string): string | undefined {

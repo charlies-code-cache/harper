@@ -73,9 +73,12 @@ import {
 	type WeirpackMeta,
 } from '../protocol';
 import { handleAiRequest, isAiRequest } from './ai';
+import { setupContextMenu } from './contextMenu';
 import { detectBrowserDialect } from './detectDialect';
 
 console.log('background is running');
+
+setupContextMenu();
 
 // Harper Plus: the fork does not open upstream's install/uninstall pages.
 

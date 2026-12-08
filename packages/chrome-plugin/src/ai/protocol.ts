@@ -1,6 +1,7 @@
 import type { Finding, Priority, Status } from '@hp-ai/AiEngine';
 import type { RewriteGoal, ToneReport } from '@hp-ai/prompts';
 import type { AiSettings } from '@hp-ai/settings';
+import type { AiCommand } from 'lint-framework';
 
 /** chrome.storage.local key holding the Harper Plus AI settings (an `AiSettings` object). */
 export const AI_SETTINGS_KEY = 'harperPlusAi';
@@ -55,6 +56,8 @@ export type AiResponse =
 	| { kind: 'aiTone'; status: Status<ToneReport> | null }
 	/** Background -> content script: the tone check it asked for has landed. */
 	| { kind: 'aiToneChanged' }
+	/** Background -> content script: an AI command picked from the right-click menu. */
+	| { kind: 'aiCommand'; command: AiCommand }
 	| { kind: 'unit' };
 
 export function isAiRequest(r: unknown): r is AiRequest {

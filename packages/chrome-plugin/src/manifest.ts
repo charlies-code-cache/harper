@@ -95,8 +95,8 @@ export default defineManifest({
 	// Harper Plus: Firefox strips the extension Origin from Ollama calls (see background/ai.ts).
 	permissions:
 		process.env.TARGET_BROWSER === 'firefox'
-			? ['storage', 'tabs', 'alarms', 'webRequest', 'webRequestBlocking']
-			: ['storage', 'tabs', 'alarms'],
+			? ['storage', 'tabs', 'alarms', 'contextMenus', 'webRequest', 'webRequestBlocking']
+			: ['storage', 'tabs', 'alarms', 'contextMenus'],
 	content_security_policy: {
 		extension_pages: makeExtensionCSP(isDev),
 	},

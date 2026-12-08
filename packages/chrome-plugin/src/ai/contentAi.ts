@@ -640,7 +640,7 @@ export function watchTone(
 			return;
 		}
 		const t = status.value;
-		const details = `Tone: ${t.tones.join(', ') || 'unclear'}\nFormality: ${t.formality}\nConfidence: ${t.confidence}\n${t.summary}\n\nTo change it, open a suggestion and use "Change the tone".`;
+		const details = `Tone: ${t.tones.join(', ') || 'unclear'}\nFormality: ${t.formality}\nConfidence: ${t.confidence}\n${t.summary}\n\nTo change it, select text and use "Rewrite with AI" from the right-click menu.`;
 		show(
 			settings.toneDetection
 				? { text: `Tone: ${toneSummary(t.tones, t.formality)}`, title: t.summary, details }
@@ -736,4 +736,11 @@ export function runAiCommand(
 		: { kind: 'fix', problem: 'Improve clarity and flow.' };
 	openRewriteModal(commandEngine, sel, goal, notify);
 	return true;
+}
+
+/** Runs the AI commands picked from the browser's right-click menu in this frame. */
+export function onMenuCommand(run: (command: AiCommand) => void) {
+	chrome.runtime.onMessage.addListener((msg: AiResponse | undefined) => {
+		if (msg?.kind === 'aiCommand') run(msg.command);
+	});
 }
