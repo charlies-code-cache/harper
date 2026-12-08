@@ -186,9 +186,9 @@ const UNDERLINE_CSS = [
 		([kinds, color]) =>
 			`${kinds.map((k) => `.cm-lintRange.harper-lintRange-${k}`).join(', ')} { text-decoration-color: ${color} !important; }`,
 	),
-	`.cm-lintRange.harper-web-style { background-color: rgba(143,176,247,0.10) !important; }`,
-	`.hp-active-word { text-decoration-color: #4a6ee0 !important; box-shadow: none !important; }`,
-	`.hp-active-word:not(.cm-lintRange) { text-decoration: underline 3px #4a6ee0; text-underline-offset: 5px; }`,
+	'.cm-lintRange.harper-web-style { background-color: rgba(143,176,247,0.10) !important; }',
+	'.hp-active-word { text-decoration-color: #4a6ee0 !important; box-shadow: none !important; }',
+	'.hp-active-word:not(.cm-lintRange) { text-decoration: underline 3px #4a6ee0; text-underline-offset: 5px; }',
 ].join('\n');
 
 const MODAL_CSS = `${UNDERLINE_CSS}

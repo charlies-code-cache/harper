@@ -218,7 +218,7 @@ export function withAiLints(
 			);
 			if (overlaps) continue;
 			const rule = `${AI_RULE_PREFIX}${findingLabel(f.type).replace(/\W/g, '')}`;
-			(merged[rule] ??= []).push(...findingLints(f, text));
+			merged[rule] = [...(merged[rule] ?? []), ...findingLints(f, text)];
 		}
 		return splitLints(merged);
 	};

@@ -41,7 +41,8 @@ export function makeExtensionCSP(isDev: boolean): string {
 
 export default defineManifest({
 	name: `Harper Plus${isDev ? ' ➡️ Dev' : ''}`,
-	description: 'Harper grammar checking plus local AI rewrites, clarity and word-choice checks (Ollama).',
+	description:
+		'Harper grammar checking plus local AI rewrites, clarity and word-choice checks (Ollama).',
 	version: packageData.version,
 	manifest_version: 3,
 	action: {

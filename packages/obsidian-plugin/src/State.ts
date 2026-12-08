@@ -14,11 +14,10 @@ import {
 	renderRewriteSection,
 	rewriteClusters,
 } from './ai/aiUi';
-import { showActiveHighlight } from './lint';
-import { findingLabel, type FindingType, type RewriteGoal } from './ai/prompts';
+import { type FindingType, findingLabel, type RewriteGoal } from './ai/prompts';
 import { type AiSettings, activeModel, openRouterIdentity, withAiDefaults } from './ai/settings';
 import { isFinishedSentence, lineAround, type Range, sentenceAround, wordAt } from './ai/text';
-import { type Action, aiRefreshEffect, type Diagnostic, linter } from './lint';
+import { type Action, aiRefreshEffect, type Diagnostic, linter, showActiveHighlight } from './lint';
 import { lintKindClass } from './lintKindColor';
 import { obsidianTagRanges } from './textUtils';
 

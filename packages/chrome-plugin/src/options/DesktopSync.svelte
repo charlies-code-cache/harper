@@ -20,8 +20,10 @@ onMount(() => {
 	});
 	const listener = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
 		if (area !== 'local') return;
-		if (DESKTOP_SYNC_STATUS_KEY in changes) status = changes[DESKTOP_SYNC_STATUS_KEY].newValue ?? null;
-		if (DESKTOP_SYNC_KEY in changes) enabled = changes[DESKTOP_SYNC_KEY].newValue?.enabled !== false;
+		if (DESKTOP_SYNC_STATUS_KEY in changes)
+			status = changes[DESKTOP_SYNC_STATUS_KEY].newValue ?? null;
+		if (DESKTOP_SYNC_KEY in changes)
+			enabled = changes[DESKTOP_SYNC_KEY].newValue?.enabled !== false;
 	};
 	chrome.storage.onChanged.addListener(listener);
 	return () => chrome.storage.onChanged.removeListener(listener);

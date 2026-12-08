@@ -342,7 +342,8 @@ function diffNode(before: string, after: string): Node {
 	const out = elt('span', { class: 'harper-plus-diff' });
 	for (const part of previewDiff(before, after)) {
 		if (part.kind === 'same') out.append(document.createTextNode(part.text));
-		else if (part.kind === 'del') out.append(elt('del', { class: 'harper-plus-diff-del' }, part.text));
+		else if (part.kind === 'del')
+			out.append(elt('del', { class: 'harper-plus-diff-del' }, part.text));
 		else {
 			if (out.lastChild?.nodeName === 'DEL') out.append(document.createTextNode(' '));
 			out.append(elt('ins', { class: 'harper-plus-diff-ins' }, part.text));
@@ -369,7 +370,9 @@ function renderCard(view: EditorView, diagnostic: Diagnostic) {
 			class: 'hp-suggestion',
 			title: action.title,
 		});
-		button.append(action.preview ? diffNode(action.preview.before, action.preview.after) : action.name);
+		button.append(
+			action.preview ? diffNode(action.preview.before, action.preview.after) : action.name,
+		);
 		let fired = false;
 		const click = (e: Event) => {
 			e.preventDefault();
@@ -398,9 +401,7 @@ function renderCard(view: EditorView, diagnostic: Diagnostic) {
 	if (!showMessageNow) more.append(message);
 	if (extra?.more) more.append(extra.more);
 	if (diagnostic.disable) {
-		more.append(
-			iconRow('', 'Disable this rule', () => diagnostic.disable?.(), 'hp-row-small'),
-		);
+		more.append(iconRow('', 'Disable this rule', () => diagnostic.disable?.(), 'hp-row-small'));
 	}
 
 	const rows = elt('div', { class: 'hp-card-rows' });
@@ -1110,7 +1111,10 @@ const commandTooltipField = StateField.define<readonly Tooltip[]>({
 
 /// Harper Plus: while a suggestion card is open, the sentence it rewrites gets a light highlight
 /// and its edited words a stronger underline, like Grammarly.
-export type ActiveHighlight = { sentence: { from: number; to: number }; words: { from: number; to: number }[] };
+export type ActiveHighlight = {
+	sentence: { from: number; to: number };
+	words: { from: number; to: number }[];
+};
 export const setActiveHighlight = StateEffect.define<ActiveHighlight | null>();
 
 const activeHighlightField = StateField.define<DecorationSet>({

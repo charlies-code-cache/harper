@@ -1,6 +1,11 @@
 import { isFormEl, selectSpan } from 'lint-framework';
 import { editableField } from './editSelection';
 
+/** Missing from TypeScript 5.6's DOM types, and from older browsers. */
+type CaretDocument = {
+	caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null;
+};
+
 /** Selects the word a right-click landed on. */
 type SelectWord = () => void;
 
@@ -30,7 +35,7 @@ export function trackMenuTarget(): SelectWord {
 /** Null when the click is inside the selection or not on a word. */
 function clickedWord(e: MouseEvent): SelectWord | null {
 	const field = editableField(e.composedPath()[0] ?? null, true);
-	const pos = field && document.caretPositionFromPoint?.(e.clientX, e.clientY);
+	const pos = field && (document as CaretDocument).caretPositionFromPoint?.(e.clientX, e.clientY);
 	if (!field || !pos) return null;
 	const { offsetNode: node, offset } = pos;
 

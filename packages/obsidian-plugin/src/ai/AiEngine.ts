@@ -1,17 +1,5 @@
 import { wordDiff } from './diff';
 import {
-	type FindingType,
-	goalKey,
-	isLongSentenceProblem,
-	PROMPT_VERSION,
-	type PromptSpec,
-	type RewriteGoal,
-	rewritePrompt,
-	scanPrompt,
-	type ToneReport,
-	tonePrompt,
-} from './prompts';
-import {
 	type Adaptation,
 	adaptAfterError,
 	modelLabel,
@@ -23,6 +11,18 @@ import {
 	parseModels,
 	parseZdrIds,
 } from './openrouter';
+import {
+	type FindingType,
+	goalKey,
+	isLongSentenceProblem,
+	PROMPT_VERSION,
+	type PromptSpec,
+	type RewriteGoal,
+	rewritePrompt,
+	scanPrompt,
+	type ToneReport,
+	tonePrompt,
+} from './prompts';
 import { type AiSettings, activeModel } from './settings';
 import {
 	cleanRewrites,

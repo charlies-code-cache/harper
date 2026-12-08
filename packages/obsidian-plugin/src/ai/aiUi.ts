@@ -2,8 +2,8 @@ import type { EditorView } from '@codemirror/view';
 import type AiEngine from './AiEngine';
 import type { Status } from './AiEngine';
 import {
-	type Cluster,
 	applyClusters,
+	type Cluster,
 	changeClusters,
 	changeRatio,
 	clusterContext,

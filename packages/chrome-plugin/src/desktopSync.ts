@@ -31,7 +31,9 @@ export function sameJson(a: unknown, b: unknown): boolean {
 		const kb = Object.keys(b);
 		return (
 			ka.length === kb.length &&
-			ka.every((k) => sameJson((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]))
+			ka.every((k) =>
+				sameJson((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]),
+			)
 		);
 	}
 	return a === b || (a == null && b == null);
