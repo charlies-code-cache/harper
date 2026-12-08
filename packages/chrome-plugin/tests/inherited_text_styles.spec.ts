@@ -39,6 +39,25 @@ for (const id of ['plain', 'centered']) {
 	});
 }
 
+test('Moves the highlight along when the page restyles a textarea after linting.', async ({
+	page,
+}) => {
+	await page.goto('http://localhost:8081/inherited_text_styles.html');
+	const editor = page.locator('#plain');
+	await replaceEditorContent(editor, TEXT);
+
+	const highlights = getHarperHighlights(page);
+	await expect(highlights).toHaveCount(1, { timeout: 24000 });
+
+	for (const style of ['font-size: 24px', 'text-align: center', '']) {
+		await editor.evaluate((el, css) => el.setAttribute('style', css), style);
+		const left = await expectedLeft(page, 'plain');
+		await expect
+			.poll(async () => Math.abs((await highlights.first().boundingBox())!.x - left))
+			.toBeLessThan(2);
+	}
+});
+
 test("Keeps the page's text styles out of the card and the launcher.", async ({ page }) => {
 	await page.goto('http://localhost:8081/inherited_text_styles.html');
 	await replaceEditorContent(page.locator('#plain'), TEXT);

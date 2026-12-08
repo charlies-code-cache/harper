@@ -1,6 +1,73 @@
 import type { ConditionalKeys, WritableKeysOf } from 'type-fest';
 import { boxesOverlap, domRectToBox } from './Box';
 
+type TextField = HTMLTextAreaElement | HTMLInputElement;
+
+type StyleName = ConditionalKeys<
+	Pick<CSSStyleDeclaration, WritableKeysOf<CSSStyleDeclaration>>,
+	string
+>;
+
+/**
+ * The field's computed styles that affect text layout.
+ * The mirror is a child of <body>, so any inherited property missing here takes the page's
+ * value, while browsers reset most of them on text fields.
+ */
+const COPIED_STYLES: StyleName[] = [
+	'fontFamily',
+	'fontSize',
+	'fontWeight',
+	'fontStyle',
+	'fontStretch',
+	'fontKerning',
+	'fontSizeAdjust',
+	'fontOpticalSizing',
+	'fontFeatureSettings',
+	'fontVariationSettings',
+	'fontVariantAlternates',
+	'fontVariantCaps',
+	'fontVariantEastAsian',
+	'fontVariantLigatures',
+	'fontVariantNumeric',
+	'fontVariantPosition',
+	'letterSpacing',
+	'wordSpacing',
+	'lineHeight',
+	'textTransform',
+	'textAlign',
+	'textAlignLast',
+	'textIndent',
+	'textRendering',
+	'tabSize',
+	'wordBreak',
+	'lineBreak',
+	'hyphens',
+	'direction',
+	'unicodeBidi',
+	'writingMode',
+	'paddingTop',
+	'paddingRight',
+	'paddingBottom',
+	'paddingLeft',
+	'borderTopWidth',
+	'borderRightWidth',
+	'borderBottomWidth',
+	'borderLeftWidth',
+	'overflowX',
+	'overflowY',
+];
+
+/** The off-screen copy of a field that its ranges are measured in. */
+type Arena = {
+	mirror: HTMLDivElement;
+	text: Text;
+	refs: number;
+	/** The field's styles as last copied, so that only changes are written to the mirror. */
+	styles: Partial<Record<StyleName, string>>;
+	/** Whether the styles were already copied in the current task. */
+	stylesFresh: boolean;
+};
+
 /** A version of the `Range` object that works for `<textarea />` and `<input />` elements. */
 export default class TextFieldRange {
 	field: HTMLTextAreaElement | HTMLInputElement;
@@ -8,16 +75,9 @@ export default class TextFieldRange {
 	endOffset: number;
 
 	// Shared arena per field to avoid repeated layout work
-	private static arenas: WeakMap<
-		HTMLTextAreaElement | HTMLInputElement,
-		{
-			mirror: HTMLDivElement;
-			text: Text;
-			refs: number;
-		}
-	> = new WeakMap();
+	private static arenas: WeakMap<TextField, Arena> = new WeakMap();
 
-	private arena: { mirror: HTMLDivElement; text: Text; refs: number };
+	private arena: Arena;
 
 	/**
 	 * Create a range-like object for a given text input field.
@@ -45,11 +105,7 @@ export default class TextFieldRange {
 	 * Creates (or reuses) an off-screen mirror element that mimics the field's styles
 	 * and positions it exactly over the field.
 	 */
-	private static ensureArena(field: HTMLTextAreaElement | HTMLInputElement): {
-		mirror: HTMLDivElement;
-		text: Text;
-		refs: number;
-	} {
+	private static ensureArena(field: TextField): Arena {
 		const existing = TextFieldRange.arenas.get(field);
 		if (existing?.mirror.isConnected) return existing;
 		if (existing) {
@@ -62,66 +118,6 @@ export default class TextFieldRange {
 		const mirror = document.createElement('div');
 		mirror.className = 'harper-textfield-mirror';
 
-		// Copy necessary computed styles from the field (affecting text layout).
-		// The mirror is a child of <body>, so any inherited property missing here takes the page's
-		// value, while browsers reset most of them on text fields.
-		const computed: CSSStyleDeclaration = window.getComputedStyle(field);
-		const propertiesToCopy: Array<
-			ConditionalKeys<Pick<CSSStyleDeclaration, WritableKeysOf<CSSStyleDeclaration>>, string>
-		> = [
-			'fontFamily',
-			'fontSize',
-			'fontWeight',
-			'fontStyle',
-			'fontStretch',
-			'fontKerning',
-			'fontSizeAdjust',
-			'fontOpticalSizing',
-			'fontFeatureSettings',
-			'fontVariationSettings',
-			'fontVariantAlternates',
-			'fontVariantCaps',
-			'fontVariantEastAsian',
-			'fontVariantLigatures',
-			'fontVariantNumeric',
-			'fontVariantPosition',
-			'letterSpacing',
-			'wordSpacing',
-			'lineHeight',
-			'textTransform',
-			'textAlign',
-			'textAlignLast',
-			'textIndent',
-			'textRendering',
-			'tabSize',
-			'wordBreak',
-			'lineBreak',
-			'hyphens',
-			'direction',
-			'unicodeBidi',
-			'writingMode',
-			'paddingTop',
-			'paddingRight',
-			'paddingBottom',
-			'paddingLeft',
-			'borderTopWidth',
-			'borderRightWidth',
-			'borderBottomWidth',
-			'borderLeftWidth',
-			'boxSizing',
-			'overflowX',
-			'overflowY',
-		];
-
-		propertiesToCopy.forEach((prop) => {
-			(mirror.style as any)[prop] = (computed as any)[prop];
-		});
-
-		if (field instanceof HTMLTextAreaElement) {
-			mirror.style.overflowX = 'auto';
-			mirror.style.overflowY = 'auto';
-		}
-
 		// Position the mirror exactly over the field.
 		TextFieldRange.positionMirror(mirror, field);
 
@@ -131,8 +127,6 @@ export default class TextFieldRange {
 			// Without one they compute to 0 and every range lands one border-width up and left.
 			borderStyle: 'solid',
 			borderColor: 'transparent',
-			// A textarea's own value, since `wrap="off"` turns wrapping off.
-			whiteSpace: field instanceof HTMLTextAreaElement ? computed.whiteSpace : 'pre',
 			wordWrap: 'break-word',
 			visibility: 'hidden',
 			position: 'absolute',
@@ -143,6 +137,8 @@ export default class TextFieldRange {
 			maxWidth: 'none',
 			minHeight: '0',
 			maxHeight: 'none',
+			// Style changes must land at once, or ranges are measured halfway through a transition.
+			transition: 'none',
 		});
 
 		const text = document.createTextNode('');
@@ -154,9 +150,35 @@ export default class TextFieldRange {
 		mirror.scrollTop = field.scrollTop;
 		mirror.scrollLeft = field.scrollLeft;
 
-		const arena = { mirror, text, refs: 0 } as const;
+		const arena: Arena = { mirror, text, refs: 0, styles: {}, stylesFresh: false };
 		TextFieldRange.arenas.set(field, arena);
 		return arena;
+	}
+
+	/**
+	 * Copies the field's text styles to the mirror, since a page can restyle a field at any time.
+	 * One render reads many ranges of the same field in one task, so this runs once per task.
+	 */
+	private static syncStyles(arena: Arena, field: TextField) {
+		if (arena.stylesFresh) return;
+		arena.stylesFresh = true;
+		queueMicrotask(() => {
+			arena.stylesFresh = false;
+		});
+
+		const computed = window.getComputedStyle(field);
+		const isTextArea = field instanceof HTMLTextAreaElement;
+		const styles: Arena['styles'] = {
+			...Object.fromEntries(COPIED_STYLES.map((name) => [name, computed[name]])),
+			// A textarea's own value, since `wrap="off"` turns wrapping off.
+			whiteSpace: isTextArea ? computed.whiteSpace : 'pre',
+			...(isTextArea ? { overflowX: 'auto', overflowY: 'auto' } : {}),
+		};
+		const changed = Object.entries(styles).filter(
+			([name, value]) => arena.styles[name as StyleName] !== value,
+		);
+		Object.assign(arena.mirror.style, Object.fromEntries(changed));
+		arena.styles = styles;
 	}
 
 	private static positionMirror(
@@ -187,10 +209,11 @@ export default class TextFieldRange {
 	}
 
 	/**
-	 * Updates the mirror's text node with the current value of the field.
+	 * Updates the mirror to match the field as it is now.
 	 */
 	private syncMirror(): void {
-		// Ensure text, scroll, and position reflect the current field
+		// Ensure styles, text, scroll, and position reflect the current field
+		TextFieldRange.syncStyles(this.arena, this.field);
 		this.arena.text.nodeValue = this.field.value;
 		this.arena.mirror.scrollTop = this.field.scrollTop;
 		this.arena.mirror.scrollLeft = this.field.scrollLeft;
