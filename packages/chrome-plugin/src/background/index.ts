@@ -1,3 +1,4 @@
+import { withAiDefaults } from '@hp-ai/settings';
 import {
 	createBinaryModuleFromUrl,
 	type Dialect,
@@ -6,6 +7,15 @@ import {
 	unpackWeirpackBytes,
 } from 'harper.js';
 import { type UnpackedLintGroups, unpackLint } from 'lint-framework';
+import { AI_SETTINGS_KEY } from '../ai/protocol';
+import { keepEnabledRules, withExtensionDefaults, withoutExtensionDefaults } from '../defaultRules';
+import {
+	DESKTOP_SYNC_KEY,
+	DESKTOP_SYNC_STATUS_KEY,
+	DESKTOP_SYNC_URL,
+	type DesktopSyncStatus,
+	sameJson,
+} from '../desktopSync';
 import type { PopupState } from '../PopupState';
 import {
 	ActivationKey,
@@ -62,15 +72,6 @@ import {
 	type UnitResponse,
 	type WeirpackMeta,
 } from '../protocol';
-import { withAiDefaults } from '@hp-ai/settings';
-import { AI_SETTINGS_KEY } from '../ai/protocol';
-import {
-	DESKTOP_SYNC_KEY,
-	DESKTOP_SYNC_STATUS_KEY,
-	DESKTOP_SYNC_URL,
-	type DesktopSyncStatus,
-	sameJson,
-} from '../desktopSync';
 import { handleAiRequest, isAiRequest } from './ai';
 import { detectBrowserDialect } from './detectDialect';
 
@@ -228,6 +229,13 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
 /** Await this function to "wait" for the linter to boot up. */
 async function ensureLinterReady() {
 	await linterReady;
+}
+
+/** Change the linter's settings after the changes already under way; later requests wait for it. */
+function queueLinterUpdate(update: () => Promise<void>): Promise<void> {
+	const done = linterReady.then(update);
+	linterReady = done.catch((err) => console.error('Failed to update linter:', err));
+	return done;
 }
 
 async function enableDefaultDomains() {
@@ -428,14 +436,13 @@ async function handleGetStructuredConfig(): Promise<GetStructuredConfigResponse>
 }
 
 async function handleSetConfig(req: SetConfigRequest): Promise<UnitResponse> {
-	await ensureLinterReady();
-	await setLintConfig(req.config);
+	await queueLinterUpdate(() => setLintConfig(req.config));
 
 	return createUnitResponse();
 }
 
 async function handleSetDialect(req: SetDialectRequest): Promise<UnitResponse> {
-	await setDialect(req.dialect);
+	await queueLinterUpdate(() => setDialect(req.dialect));
 
 	return createUnitResponse();
 }
@@ -602,16 +609,13 @@ async function handleGetLintDescriptions(
 }
 
 async function handleSetUserDictionary(req: SetUserDictionaryRequest): Promise<UnitResponse> {
-	await ensureLinterReady();
-	await resetDictionary();
-	await addToDictionary(req.words);
+	await queueLinterUpdate(() => setDictionary(req.words));
 
 	return createUnitResponse();
 }
 
 async function handleAddToUserDictionary(req: AddToUserDictionaryRequest): Promise<UnitResponse> {
-	await ensureLinterReady();
-	await addToDictionary(req.words);
+	await queueLinterUpdate(() => addToDictionary(req.words));
 
 	return createUnitResponse();
 }
@@ -766,25 +770,24 @@ async function handleRemoveWeirpack(req: RemoveWeirpackRequest): Promise<UnitRes
 	const next = current.filter((item) => item.id !== req.id);
 	await setStoredWeirpacks(next);
 
-	initializeLinter(await linter.getDialect());
+	await queueLinterUpdate(async () => initializeLinter(await linter.getDialect()));
 	return createUnitResponse();
 }
 
 /** Set the lint configuration inside the global `linter` and in permanent storage. */
 async function setLintConfig(lintConfig: LintConfig): Promise<void> {
-	await linter.setLintConfig(lintConfig);
+	await linter.setLintConfig(withExtensionDefaults(lintConfig));
 	linterHasPersistedState = true;
 
-	const json = await linter.getLintConfigAsJSON();
-
-	await chrome.storage.local.set({ lintConfig: json });
+	await chrome.storage.local.set({ lintConfig: JSON.stringify(lintConfig) });
 }
 
 /** Get the lint configuration from permanent storage. */
-async function getLintConfig(): Promise<LintConfig> {
-	const json = await linter.getLintConfigAsJSON();
-	const resp = await chrome.storage.local.get({ lintConfig: json });
-	return JSON.parse(resp.lintConfig);
+async function getLintConfig(source = linter): Promise<LintConfig> {
+	const { lintConfig } = await chrome.storage.local.get('lintConfig');
+	return lintConfig === undefined
+		? withoutExtensionDefaults(await source.getLintConfig())
+		: JSON.parse(lintConfig);
 }
 
 /** Update the linter's ignored suggestions and save them to permanent storage. */
@@ -798,8 +801,8 @@ async function setIgnoredLints(state: string): Promise<void> {
 }
 
 /** Get the ignored lint state from permanent storage. */
-async function getIgnoredLints(): Promise<string> {
-	const state = await linter.exportIgnoredLints();
+async function getIgnoredLints(source = linter): Promise<string> {
+	const state = await source.exportIgnoredLints();
 	const resp = await chrome.storage.local.get({ ignoredLints: state });
 	return resp.ignoredLints;
 }
@@ -847,24 +850,25 @@ async function setHotkey(hotkey: Hotkey) {
 	await chrome.storage.local.set({ hotkey: hotkey });
 }
 
+/** Replace the global `linter`, once the new one has all the stored settings. */
 async function initializeLinter(dialect: Dialect) {
-	if (linter != null) {
-		linter.dispose();
-	}
-
-	linter = new LocalLinter({
+	const next = new LocalLinter({
 		binary: createBinaryModuleFromUrl(chrome.runtime.getURL('./wasm/harper_wasm_bg.wasm')),
 		dialect,
 	});
 
 	await Promise.all([
-		getIgnoredLints().then((i) => linter.importIgnoredLints(i)),
-		getUserDictionary().then((u) => linter.importWords(u)),
-		getLintConfig().then((c) => linter.setLintConfig(c)),
-		loadStoredWeirpacksIntoLinter(),
+		getIgnoredLints(next).then((i) => next.importIgnoredLints(i)),
+		getUserDictionary().then((u) => next.importWords(u)),
+		getLintConfig(next).then((c) => next.setLintConfig(withExtensionDefaults(c))),
+		loadStoredWeirpacksInto(next),
 	]);
 
-	await linter.setup();
+	await next.setup();
+
+	const previous = linter;
+	linter = next;
+	previous?.dispose();
 }
 
 async function setDialect(dialect: Dialect) {
@@ -1004,11 +1008,12 @@ async function isDomainSet(domain: string): Promise<boolean> {
 	return (await getStoredDomainStatus(domain)) !== undefined;
 }
 
-/** Reset the persistent user dictionary. */
-async function resetDictionary(): Promise<void> {
-	await chrome.storage.local.set({ userDictionary: null });
+/** Replace the persistent user dictionary. */
+async function setDictionary(words: string[]): Promise<void> {
+	linterHasPersistedState = true;
+	await chrome.storage.local.set({ userDictionary: words });
 
-	initializeLinter(await linter.getDialect());
+	await initializeLinter(await linter.getDialect());
 }
 
 /** Add words to the persistent user dictionary. */
@@ -1026,7 +1031,7 @@ async function addToDictionary(words: string[]): Promise<void> {
 /** Grab the user dictionary from persistent storage. */
 async function getUserDictionary(): Promise<string[]> {
 	const resp = await chrome.storage.local.get({ userDictionary: [] });
-	// `resetDictionary` stores null, which the default above does not replace.
+	// Older versions stored null for an empty dictionary, which the default above does not replace.
 	return resp.userDictionary ?? [];
 }
 
@@ -1093,11 +1098,11 @@ async function getStoredWeirpacks(): Promise<StoredWeirpack[]> {
 	return Array.isArray(value) ? value : [];
 }
 
-async function loadStoredWeirpacksIntoLinter(): Promise<void> {
+async function loadStoredWeirpacksInto(target: LocalLinter): Promise<void> {
 	const weirpacks = await getStoredWeirpacks();
 	for (const weirpack of weirpacks) {
 		try {
-			const failures = await linter.loadWeirpackFromBytes(base64ToBytes(weirpack.bytesBase64));
+			const failures = await target.loadWeirpackFromBytes(base64ToBytes(weirpack.bytesBase64));
 			if (failures !== undefined) {
 				console.error(`Stored Weirpack ${weirpack.name} failed tests`, failures);
 			}
@@ -1247,7 +1252,7 @@ async function syncWithDesktop(): Promise<void> {
 		if (harperChanged) {
 			await chrome.storage.local.set({
 				dialect: remote.dialect,
-				lintConfig: JSON.stringify(remote.lintSettings ?? {}),
+				lintConfig: JSON.stringify(keepEnabledRules(remote.lintSettings ?? {}, local.lintSettings)),
 				userDictionary: remote.userDictionary ?? [],
 				ignoredLints: remote.ignoredLints,
 			});

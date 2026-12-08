@@ -125,4 +125,33 @@ test.describe('structured rule settings', () => {
 				RepeatedWords: false,
 			});
 	});
+
+	test('rules off by default stay off until the user turns them on', async ({ context, page }) => {
+		await openExtensionPage(context, page, 'options.html');
+		await expect(page.getByTitle(STYLE_DROPDOWN_TITLE)).toBeVisible({ timeout: 15000 });
+
+		const rangeIsFlagged = () =>
+			page.evaluate(async () => {
+				const { lints } = await chrome.runtime.sendMessage({
+					kind: 'lint',
+					text: 'Socrates (469-399) had a voice in his head.',
+					domain: 'localhost',
+					options: {},
+				});
+				return (lints.NumericRangeEnDash ?? []).length > 0;
+			});
+
+		await expect
+			.poll(async () => (await getStoredLintConfig(context)).NumericRangeEnDash)
+			.toBeNull();
+		expect(await rangeIsFlagged()).toBe(false);
+
+		await searchBox(page).fill('Numeric Range En Dash');
+		const dropdown = page.getByTitle('Set Numeric Range En Dash to its default, on, or off state.');
+		await dropdown.selectOption('enable');
+		await expect.poll(rangeIsFlagged).toBe(true);
+
+		await dropdown.selectOption('default');
+		await expect.poll(rangeIsFlagged).toBe(false);
+	});
 });
