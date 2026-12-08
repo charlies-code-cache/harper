@@ -8,6 +8,7 @@ import {
 	DIAGNOSTIC_CSS,
 	type DiagnosticHandlers,
 	diagnosticNode,
+	keepPressFromPage,
 	type LintCardActions,
 	OBSIDIAN_THEME_CSS,
 } from './LintCard';
@@ -522,7 +523,10 @@ export default class ErrorPanel {
 		if (showLauncher) dock.push(this.launcherNode(count));
 		if (dock.length > 0) children.push(h('div', { className: 'harper-dock' }, dock));
 		this.renderBox.render(
-			h('div', { className: 'harper-ep harper-theme' }, [h('style', {}, PANEL_CSS), ...children]),
+			h('div', { className: 'harper-ep harper-theme', onmousedown: keepPressFromPage }, [
+				h('style', {}, PANEL_CSS),
+				...children,
+			]),
 		);
 		const visible = children.length > 0;
 		host.style.setProperty('visibility', visible ? 'visible' : 'hidden', 'important');

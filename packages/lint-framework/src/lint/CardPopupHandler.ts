@@ -8,6 +8,7 @@ import LintCard, {
 	canAddToDictionary,
 	cardKey,
 	type DiagnosticHandlers,
+	keepPressFromPage,
 	type LintCardActions,
 } from './LintCard';
 import RenderBox from './RenderBox';
@@ -571,7 +572,7 @@ export default class CardPopupHandler {
 			);
 		}
 		if (this.notice) children.push(noticeNode(this.notice.text));
-		this.renderBox.render(h('div', {}, children));
+		this.renderBox.render(h('div', { onmousedown: keepPressFromPage }, children));
 
 		this.syncFrameListeners(this.open !== undefined);
 		const visible = children.length > 0;

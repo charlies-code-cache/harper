@@ -86,6 +86,13 @@ export function suggestionButtonTitle(suggestion: UnpackedSuggestion): string {
 	}
 }
 
+/**
+ * Root handler that keeps a press on Harper's UI from reaching the page. React holds back `select`
+ * events while it thinks the mouse is down, so an editor such as Draft.js would miss the selection
+ * a mousedown apply makes and put the caret before the new text.
+ */
+export const keepPressFromPage = (event: MouseEvent) => event.stopPropagation();
+
 /** Buttons are applied on mousedown, like Obsidian, so the editor never loses its caret. */
 function actionButton(label: string, title: string, run: () => void) {
 	let done = false;

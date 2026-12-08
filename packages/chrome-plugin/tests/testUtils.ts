@@ -408,7 +408,8 @@ export async function testBasicSuggestion(
 		expect(opened).toBe(true);
 		const suggestion = page.getByTitle('Replace with “a”');
 		await expect(suggestion).toBeVisible();
-		await suggestion.click();
+		// Hold the button like a person does: the suggestion is applied before it is released.
+		await suggestion.click({ delay: 50 });
 
 		await assertEditorText(editor, 'This is a test');
 		await expect(editor).toBeFocused();
