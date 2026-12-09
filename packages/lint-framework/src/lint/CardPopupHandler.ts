@@ -1,6 +1,6 @@
 import h from 'virtual-dom/h';
 import { type Box, type IgnorableLintBox, isPointInBox, lintBoxKey, uniqueLintBoxes } from './Box';
-import { nonEditableAncestor } from './domUtils';
+import { uiParent } from './domUtils';
 import { getCaretPosition } from './editorUtils';
 import LintCard, {
 	type ActiveHighlight,
@@ -104,7 +104,7 @@ export default class CardPopupHandler {
 	constructor(actions: CardPopupActions, onOpenChange: (keys: string[]) => void = () => {}) {
 		this.actions = actions;
 		this.onOpenChange = onOpenChange;
-		this.renderBox = new RenderBox(() => nonEditableAncestor(document.body));
+		this.renderBox = new RenderBox(() => uiParent());
 		const host = this.renderBox.getShadowHost();
 		host.popover = 'manual';
 		host.style.pointerEvents = 'none';

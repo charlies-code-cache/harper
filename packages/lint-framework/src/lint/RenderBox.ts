@@ -41,8 +41,10 @@ export default class RenderBox {
 
 	/** Render to the box. */
 	public render(node: VNode) {
-		if (!this.shadowHost.isConnected) {
-			this.parentResolver().appendChild(this.shadowHost);
+		// Follow the resolver, e.g. into a modal dialog opened after the host was attached.
+		const parent = this.parentResolver();
+		if (!this.shadowHost.isConnected || this.shadowHost.parentNode !== parent) {
+			parent.appendChild(this.shadowHost);
 		}
 
 		if (!this.virtualRoot || !this.virtualTree) {

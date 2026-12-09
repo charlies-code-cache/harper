@@ -1,5 +1,5 @@
 import { h } from 'virtual-dom';
-import { nonEditableAncestor } from './domUtils';
+import { uiParent } from './domUtils';
 import { OBSIDIAN_THEME_CSS } from './LintCard';
 import RenderBox, { isolateCss } from './RenderBox';
 
@@ -77,7 +77,7 @@ export default class Modal {
 	public readonly contentEl = div('modal-content');
 	private readonly titleEl = div('modal-title');
 	private readonly modalEl = div('modal');
-	private readonly renderBox = new RenderBox(() => nonEditableAncestor(document.body));
+	private readonly renderBox = new RenderBox(() => uiParent());
 	private readonly css: string;
 	private readonly onClose: () => void;
 

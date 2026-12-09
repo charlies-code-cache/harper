@@ -70,6 +70,24 @@ export function nonEditableAncestor(el: HTMLElement): HTMLElement {
 }
 
 /**
+ * Where Harper's UI hosts go. While a modal `<dialog>` is open everything outside it is inert, so a
+ * card hosted on `<body>` would show but take no clicks; host it inside the topmost modal dialog
+ * (the one holding focus, else the last one) instead.
+ */
+export function uiParent(doc: Document = document): HTMLElement {
+	let modals: HTMLDialogElement[] = [];
+	try {
+		modals = Array.from(doc.querySelectorAll<HTMLDialogElement>('dialog:modal'));
+	} catch {
+		// `:modal` is not supported.
+	}
+	const active = doc.activeElement;
+	const focused = modals.filter((dialog) => active != null && dialog.contains(active));
+	const top = focused[focused.length - 1] ?? modals[modals.length - 1];
+	return nonEditableAncestor(top ?? doc.body);
+}
+
+/**
  * Flatten a provided node, and its children into a single array.
  * @param node
  */

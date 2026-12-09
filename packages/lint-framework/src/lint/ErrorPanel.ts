@@ -3,7 +3,7 @@ import { h, type VNode } from 'virtual-dom';
 import harperLogoSvg from '../assets/harperLogoSvg';
 import { type IgnorableLintBox, lintBoxKey, uniqueLintBoxes } from './Box';
 import { scrollBoxIntoView } from './CardPopupHandler';
-import { nonEditableAncestor } from './domUtils';
+import { uiParent } from './domUtils';
 import {
 	DIAGNOSTIC_CSS,
 	type DiagnosticHandlers,
@@ -116,7 +116,7 @@ export default class ErrorPanel {
 		this.actions = actions;
 		this.handlers = handlers;
 		this.ignoreAll = ignoreAll;
-		this.renderBox = new RenderBox(() => nonEditableAncestor(document.body));
+		this.renderBox = new RenderBox(() => uiParent());
 		const host = this.renderBox.getShadowHost();
 		host.popover = 'manual';
 		host.style.pointerEvents = 'none';
