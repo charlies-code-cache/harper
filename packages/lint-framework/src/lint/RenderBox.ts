@@ -3,8 +3,17 @@ import createElement from 'virtual-dom/create-element';
 import diff from 'virtual-dom/diff';
 import patch from 'virtual-dom/patch';
 import { adoptedSheets, constructedSheet, isStyleBlocked, setAdoptedSheets } from './cspStyles';
+import { cssZoom } from './domUtils';
 
 type ParentResolver = () => Node;
+
+type RenderBoxOptions = {
+	/**
+	 * Undo the CSS `zoom` the host inherits, so lengths inside the box are viewport pixels, as
+	 * lint boxes are, and the UI keeps its own size on pages that zoom `<html>` or `<body>`.
+	 */
+	viewportPixels?: boolean;
+};
 
 /** The id of the invisible `position: fixed` marker used by `RenderBox.measureFixedFrame`. */
 export const FIXED_FRAME_MARKER_ID = 'harper-fixed-frame';
@@ -32,9 +41,11 @@ export default class RenderBox {
 	private virtualTree: VNode | undefined;
 	/** The shadow DOM the `virtualRoot` is attached to. */
 	private shadowHost: HTMLElement;
+	private readonly viewportPixels: boolean;
 
-	constructor(parent: Node | ParentResolver) {
+	constructor(parent: Node | ParentResolver, options: RenderBoxOptions = {}) {
 		this.parentResolver = typeof parent === 'function' ? parent : () => parent;
+		this.viewportPixels = options.viewportPixels ?? false;
 		this.shadowHost = document.createElement('harper-render-box');
 		this.parentResolver().appendChild(this.shadowHost);
 	}
@@ -46,6 +57,7 @@ export default class RenderBox {
 		if (!this.shadowHost.isConnected || this.shadowHost.parentNode !== parent) {
 			parent.appendChild(this.shadowHost);
 		}
+		if (this.viewportPixels) this.unzoomHost(parent);
 
 		if (!this.virtualRoot || !this.virtualTree) {
 			this.virtualRoot = createElement(node);
@@ -56,6 +68,17 @@ export default class RenderBox {
 		}
 		this.virtualTree = node;
 		this.adoptBlockedStyles();
+	}
+
+	private unzoomHost(parent: Node) {
+		const zoom = cssZoom(parent);
+		const style = this.shadowHost.style;
+		if (Math.abs(zoom - 1) < 0.001) {
+			if (style.getPropertyValue('zoom') !== '') style.removeProperty('zoom');
+		} else {
+			const wanted = String(1 / zoom);
+			if (style.getPropertyValue('zoom') !== wanted) style.setProperty('zoom', wanted, 'important');
+		}
 	}
 
 	/**

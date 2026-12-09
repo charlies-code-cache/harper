@@ -116,7 +116,7 @@ export default class ErrorPanel {
 		this.actions = actions;
 		this.handlers = handlers;
 		this.ignoreAll = ignoreAll;
-		this.renderBox = new RenderBox(() => uiParent());
+		this.renderBox = new RenderBox(() => uiParent(), { viewportPixels: true });
 		const host = this.renderBox.getShadowHost();
 		host.popover = 'manual';
 		host.style.pointerEvents = 'none';

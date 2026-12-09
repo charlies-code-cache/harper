@@ -104,7 +104,7 @@ export default class CardPopupHandler {
 	constructor(actions: CardPopupActions, onOpenChange: (keys: string[]) => void = () => {}) {
 		this.actions = actions;
 		this.onOpenChange = onOpenChange;
-		this.renderBox = new RenderBox(() => uiParent());
+		this.renderBox = new RenderBox(() => uiParent(), { viewportPixels: true });
 		const host = this.renderBox.getShadowHost();
 		host.popover = 'manual';
 		host.style.pointerEvents = 'none';

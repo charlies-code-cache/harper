@@ -77,7 +77,7 @@ export default class Modal {
 	public readonly contentEl = div('modal-content');
 	private readonly titleEl = div('modal-title');
 	private readonly modalEl = div('modal');
-	private readonly renderBox = new RenderBox(() => uiParent());
+	private readonly renderBox = new RenderBox(() => uiParent(), { viewportPixels: true });
 	private readonly css: string;
 	private readonly onClose: () => void;
 

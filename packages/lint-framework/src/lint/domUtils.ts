@@ -70,6 +70,15 @@ export function nonEditableAncestor(el: HTMLElement): HTMLElement {
 }
 
 /**
+ * The effective CSS `zoom` of a node: the product of its own and its ancestors' `zoom`. Lengths
+ * set on the element are multiplied by it on screen. 1 where the browser lacks `currentCSSZoom`.
+ */
+export function cssZoom(node: Node | null | undefined): number {
+	const zoom = (node as (Element & { currentCSSZoom?: number }) | null | undefined)?.currentCSSZoom;
+	return typeof zoom === 'number' && Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
+}
+
+/**
  * Where Harper's UI hosts go. While a modal `<dialog>` is open everything outside it is inert, so a
  * card hosted on `<body>` would show but take no clicks; host it inside the topmost modal dialog
  * (the one holding focus, else the last one) instead.

@@ -73,7 +73,7 @@ export default class PopupHandler {
 		this.currentLintBoxes = [];
 		this.currentHint = undefined;
 		this.currentHintFor = undefined;
-		this.renderBox = new RenderBox(() => uiParent());
+		this.renderBox = new RenderBox(() => uiParent(), { viewportPixels: true });
 		this.renderBox.getShadowHost().popover = 'manual';
 		this.renderBox.getShadowHost().style.pointerEvents = 'none';
 		this.renderBox.getShadowHost().style.border = 'none';
