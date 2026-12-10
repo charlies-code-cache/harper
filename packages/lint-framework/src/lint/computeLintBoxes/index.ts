@@ -6,7 +6,13 @@ import {
 	isBottomEdgeInBox,
 	shrinkBoxToFit,
 } from '../Box';
-import { getRangeForTextSpan, getTextOffsetForPoint, hasNestedBlocks, lintText } from '../domUtils';
+import {
+	getRangeForTextSpan,
+	getTextOffsetForPoint,
+	hasNestedBlocks,
+	leafText,
+	lintText,
+} from '../domUtils';
 import {
 	getCkEditorRoot,
 	getCMRoot,
@@ -208,7 +214,8 @@ function textLength(el: HTMLElement): number {
  * apply back on undo and maps it through the change on redo. The browser's native undo of our
  * insertText instead leaves the caret at the replaced word, so restore it the same way: on the
  * next undo (text back to its old length) and on redos/undos alternating after it. Any other
- * edit ends this.
+ * edit ends this. With `texts`, each undo/redo also gets its spaces put back (see `restoreSpaces`):
+ * the browser's own repair is on its undo stack, ours is not.
  */
 function restoreSelectionOnHistory(
 	el: HTMLElement,
@@ -216,13 +223,14 @@ function restoreSelectionOnHistory(
 	lengthBefore: number,
 	span: Offsets,
 	insertedLength: number,
+	texts?: { undo: string; redo: string },
 ) {
-	if (!before) return;
+	if (!before && !texts) return;
 	const delta = insertedLength - (span.end - span.start);
 	// A caret that was inside the replaced text ends up after the new text on redo.
 	const mapPos = (p: number) =>
 		p <= span.start ? p : p >= span.end ? p + delta : span.start + insertedLength;
-	const after = { start: mapPos(before.start), end: mapPos(before.end) };
+	const after = before && { start: mapPos(before.start), end: mapPos(before.end) };
 	let expect: 'historyUndo' | 'historyRedo' = 'historyUndo';
 
 	// Input events go to the editing host, which in a contenteditable can be an ancestor of `el`.
@@ -236,12 +244,14 @@ function restoreSelectionOnHistory(
 			return;
 		}
 		const undo = type === 'historyUndo';
+		if (texts) restoreSpaces(el, undo ? texts.undo : texts.redo);
 		const wantLength = undo ? lengthBefore : lengthBefore + delta;
 		if (textLength(el) !== wantLength) {
 			stop();
 			return;
 		}
-		selectSpan(el, undo ? before : after);
+		const sel = undo ? before : after;
+		if (sel) selectSpan(el, sel);
 		expect = undo ? 'historyRedo' : 'historyUndo';
 	};
 	doc.addEventListener('input', onInput, true);
@@ -449,6 +459,7 @@ function replaceGenericContentEditable(
 	if (span && replacementText !== undefined) {
 		const before = selectionOffsets(el);
 		const length = textLength(el);
+		const oldText = leafText(el);
 		const setup = selectSpanInEditor(el, span);
 		if (setup) {
 			const { doc, sel, range } = setup;
@@ -456,7 +467,12 @@ function replaceGenericContentEditable(
 			// replacement lands on the native undo stack (Cmd/Ctrl-Z works) and
 			// the page gets real beforeinput/input events.
 			if (doc.execCommand('insertText', false, replacementText)) {
-				restoreSelectionOnHistory(el, before, length, span, replacementText.length);
+				const newText = oldText.slice(0, span.start) + replacementText + oldText.slice(span.end);
+				restoreSpaces(el, newText);
+				restoreSelectionOnHistory(el, before, length, span, replacementText.length, {
+					undo: oldText,
+					redo: newText,
+				});
 				return;
 			}
 			replaceTextInRange(doc, sel, range, replacementText);
@@ -473,4 +489,73 @@ function replaceGenericContentEditable(
 		replacement_text: replacementText,
 	});
 	el.dispatchEvent(new InputEvent('input', { bubbles: true }));
+}
+
+/**
+ * Gecko's insertText over a word split by inline tags (`<b>cl</b><i>ais</i>`) deletes it first and
+ * tidies the whitespace that the deletion leaves: a following space next to the one before the
+ * word becomes U+00A0, and a space left at the end of the block is dropped ("He claims" ends up
+ * "Heclaims"). Neither is undone once the new text is in, and undoing it later adds the dropped
+ * space back on top of ours. harper+ Obsidian never touches characters beside a fix, so make the
+ * text `want` again when the only differences are such spaces: each plain space that turned into
+ * U+00A0 (unless it sits at an edge or next to other whitespace, where the U+00A0 is what keeps it
+ * visible), or plain spaces dropped or added in one place. Any other difference is the editor's
+ * business and is left alone.
+ */
+function restoreSpaces(el: HTMLElement, want: string) {
+	const got = leafText(el);
+	if (got === want) return;
+	if (got.length === want.length) {
+		restoreNbspToSpace(el, want, got);
+	} else {
+		restoreSpaceRun(el, want, got);
+	}
+}
+
+function restoreNbspToSpace(el: HTMLElement, want: string, got: string) {
+	const changed = Array.from({ length: want.length }, (_, i) => i).filter(
+		(i) => want[i] !== got[i],
+	);
+	if (changed.some((i) => want[i] !== ' ' || got[i] !== '\u00a0')) return;
+	const visibleAlone = (i: number) =>
+		i > 0 && i < want.length - 1 && !/\s/.test(want[i - 1]) && !/\s/.test(want[i + 1]);
+	for (const i of changed.filter(visibleAlone)) {
+		const r = getRangeForTextSpan(el, { start: i, end: i + 1 } as Span);
+		const node = r?.startContainer;
+		if (r && node === r.endContainer && isText(node) && node.data[r.startOffset] === '\u00a0') {
+			node.replaceData(r.startOffset, 1, ' ');
+		}
+	}
+}
+
+/** `got` and `want` differ by one run of plain spaces that only one of them has. */
+function restoreSpaceRun(el: HTMLElement, want: string, got: string) {
+	const shorter = Math.min(got.length, want.length);
+	let head = 0;
+	while (head < shorter && got[head] === want[head]) head++;
+	let tail = 0;
+	while (tail < shorter - head && got[got.length - 1 - tail] === want[want.length - 1 - tail]) {
+		tail++;
+	}
+	const missing = want.slice(head, want.length - tail);
+	const extra = got.slice(head, got.length - tail);
+	if ((missing === '') === (extra === '') || !/^ +$/.test(missing + extra)) return;
+	if (extra !== '') {
+		const r = getRangeForTextSpan(el, { start: head, end: head + extra.length } as Span);
+		const node = r?.startContainer;
+		if (r && node === r.endContainer && isText(node)) node.deleteData(r.startOffset, extra.length);
+		return;
+	}
+	// Put the spaces in the text node of the character before them, where they were.
+	const r = getRangeForTextSpan(
+		el,
+		(head > 0 ? { start: head - 1, end: head } : { start: head, end: head + 1 }) as Span,
+	);
+	const node = head > 0 ? r?.endContainer : r?.startContainer;
+	if (r && isText(node)) node.insertData(head > 0 ? r.endOffset : r.startOffset, missing);
+}
+
+/** nodeType, not instanceof Text: the editor may sit in another frame's realm. */
+function isText(node: Node | undefined): node is Text {
+	return node?.nodeType === Node.TEXT_NODE;
 }

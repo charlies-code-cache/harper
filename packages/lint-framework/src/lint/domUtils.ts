@@ -161,7 +161,11 @@ export function hasNestedBlocks(target: Node): boolean {
 
 /** The text a contenteditable target lints, counted the way `getRangeForTextSpan` maps it back. */
 export function lintText(target: HTMLElement): string {
-	if (!hasNestedBlocks(target)) return target.innerText;
+	return hasNestedBlocks(target) ? leafText(target) : target.innerText;
+}
+
+/** The text `getRangeForTextSpan` counts in `target`, exactly as the DOM holds it (unlike innerText). */
+export function leafText(target: Node): string {
 	return lintLeaves(target)
 		.map((leaf) =>
 			leaf == null || (leaf.nodeName === 'BR' && !(leaf as Element).closest('.cm-line'))
