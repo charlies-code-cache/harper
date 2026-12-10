@@ -390,7 +390,7 @@ export default class LintFramework {
 		if (this.targets.size !== 0) {
 			const request = Promise.all(
 				this.onScreenTargets().map(async (target) => {
-					if (!document.contains(target)) {
+					if (!target.isConnected) {
 						this.targets.delete(target);
 						return { target: null as HTMLElement | null, lints: {} };
 					}

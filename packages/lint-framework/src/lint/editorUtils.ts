@@ -1,4 +1,5 @@
 import { type Box, domRectToBox } from './Box';
+import { deepActiveElement } from './domUtils';
 import type SourceElement from './SourceElement';
 import TextFieldRange from './TextFieldRange';
 
@@ -120,7 +121,7 @@ export function getTrixRoot(el: SourceElement): SourceElement | null {
 
 /** The character before the collapsed caret, or null when it cannot be read. */
 export function charBeforeCaret(): string | null {
-	const active = document.activeElement;
+	const active = deepActiveElement();
 	if (active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement) {
 		return active.selectionStart ? active.value[active.selectionStart - 1] : null;
 	}
@@ -137,7 +138,7 @@ export function getCaretPosition({
 }: {
 	selectionEdge?: 'start' | 'end';
 } = {}): Box | null {
-	const active = document.activeElement;
+	const active = deepActiveElement();
 
 	// Google Docs types into a hidden iframe and draws its own caret on the page.
 	if (active instanceof HTMLIFrameElement) {

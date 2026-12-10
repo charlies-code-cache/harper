@@ -7,6 +7,8 @@ import {
 	shrinkBoxToFit,
 } from '../Box';
 import {
+	deepActiveElement,
+	eventOrigin,
 	getRangeForTextSpan,
 	getTextOffsetForPoint,
 	hasNestedBlocks,
@@ -237,7 +239,8 @@ function restoreSelectionOnHistory(
 	const doc = el.ownerDocument;
 	const stop = () => doc.removeEventListener('input', onInput, true);
 	const onInput = (e: Event) => {
-		if (!(e.target instanceof Node) || !e.target.contains(el)) return;
+		const origin = eventOrigin(e);
+		if (!(origin instanceof Node) || !origin.contains(el)) return;
 		const type = (e as InputEvent).inputType;
 		if (type !== expect) {
 			stop();
@@ -320,7 +323,7 @@ export function selectSpan(el: HTMLElement, span: { start: number; end: number }
 
 /** Collapse the caret at `offset`, but only when the editor already has focus (never steal it). */
 function placeCaret(el: HTMLElement, offset: number) {
-	const active = el.ownerDocument.activeElement;
+	const active = deepActiveElement(el.ownerDocument);
 	if (!active || !(active === el || active.contains(el) || el.contains(active))) return;
 	selectSpan(el, { start: offset, end: offset });
 }

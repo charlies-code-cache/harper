@@ -187,6 +187,53 @@ function maybeAddTextareaTarget(element: HTMLTextAreaElement, requireVisible: bo
 /** CodeMirror 6 `data-language` values that hold prose rather than code. */
 const CODEMIRROR_PROSE_LANGUAGES = new Set(['markdown', 'mediawiki', 'wikitext']);
 
+/** Open shadow roots found by the last walk, each already watched for new fields. */
+let shadowRoots: ShadowRoot[] = [];
+const observedRoots = new WeakSet<ShadowRoot>();
+let shadowWalkAt = Number.NEGATIVE_INFINITY;
+let shadowWalkQueued = false;
+const SHADOW_WALK_MS = 500;
+
+/**
+ * Every open shadow root on the page, nested ones included. Fields inside them (web components,
+ * embedded editors) are invisible to `document.querySelectorAll`. Walking every element is not
+ * free, so the walk runs at most every `SHADOW_WALK_MS`, with one trailing scan for a burst.
+ */
+function openShadowRoots(): ShadowRoot[] {
+	const now = performance.now();
+	if (now - shadowWalkAt < SHADOW_WALK_MS) {
+		if (!shadowWalkQueued) {
+			shadowWalkQueued = true;
+			setTimeout(
+				() => {
+					shadowWalkQueued = false;
+					scan();
+				},
+				SHADOW_WALK_MS - (now - shadowWalkAt),
+			);
+		}
+		return shadowRoots.filter((root) => root.host.isConnected);
+	}
+	shadowWalkAt = now;
+
+	const found: ShadowRoot[] = [];
+	const roots: (Document | ShadowRoot)[] = [document];
+	for (let i = 0; i < roots.length; i++) {
+		for (const element of roots[i].querySelectorAll('*')) {
+			const shadow = element.shadowRoot;
+			if (shadow == null) continue;
+			found.push(shadow);
+			roots.push(shadow);
+			if (!observedRoots.has(shadow)) {
+				observedRoots.add(shadow);
+				new MutationObserver(scan).observe(shadow, { childList: true, subtree: true });
+			}
+		}
+	}
+	shadowRoots = found;
+	return found;
+}
+
 function scan() {
 	void syncGoogleDocsBridge();
 
@@ -194,13 +241,20 @@ function scan() {
 		return;
 	}
 
-	document.querySelectorAll<HTMLTextAreaElement>('textarea').forEach((element) => {
+	scanRoot(document);
+	for (const root of openShadowRoots()) {
+		scanRoot(root);
+	}
+}
+
+function scanRoot(root: Document | ShadowRoot) {
+	root.querySelectorAll<HTMLTextAreaElement>('textarea').forEach((element) => {
 		maybeAddTextareaTarget(element, true);
 	});
 
 	// `spellcheck` reflects the effective state: an explicit attribute, an inherited one, or
 	// the browser default for single-line fields (e.g. Firefox's `layout.spellcheckDefault`).
-	document.querySelectorAll<HTMLInputElement>('input').forEach((element) => {
+	root.querySelectorAll<HTMLInputElement>('input').forEach((element) => {
 		if (element.type !== 'text' || !element.spellcheck) {
 			return;
 		}
@@ -212,7 +266,7 @@ function scan() {
 		fw.addTarget(element);
 	});
 
-	document
+	root
 		.querySelectorAll('[data-testid="gutenberg-editor"], .block-editor-iframe__body')
 		.forEach((element) => {
 			const leafs = leafNodes(element);
@@ -236,7 +290,7 @@ function scan() {
 			}
 		});
 
-	document
+	root
 		.querySelectorAll<HTMLElement>('.cm-editor .cm-content[contenteditable="true"]')
 		.forEach((element) => {
 			const isTypstPlayground = window.location.hostname === 'typst.app';
@@ -264,7 +318,7 @@ function scan() {
 			fw.addTarget(element);
 		});
 
-	document.querySelectorAll('[contenteditable="true"],[contenteditable]').forEach((element) => {
+	root.querySelectorAll('[contenteditable="true"],[contenteditable]').forEach((element) => {
 		if (element.classList.contains('cm-content') && element.closest('.cm-editor') != null) {
 			return;
 		}
@@ -353,7 +407,8 @@ new MutationObserver(scan).observe(document.body, {
 document.addEventListener(
 	'focusin',
 	(event) => {
-		const target = event.target;
+		// The textarea itself, also when it sits in an open shadow root (`target` is then the host).
+		const target = event.composedPath()[0] ?? event.target;
 		if (!(target instanceof HTMLTextAreaElement)) {
 			return;
 		}

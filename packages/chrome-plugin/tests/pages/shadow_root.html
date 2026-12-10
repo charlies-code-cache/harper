@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Fields inside open shadow roots</title>
+  </head>
+  <body>
+    <div id="hosts"></div>
+    <script>
+      const field = (id, editable) => {
+        const f = document.createElement(editable ? 'div' : 'textarea');
+        f.id = id;
+        f.style.cssText = 'display:block;width:500px;height:80px;font:16px/1.6 sans-serif';
+        if (editable) {
+          f.contentEditable = 'true';
+          f.textContent = 'He clais to have it.';
+        } else {
+          f.value = 'He clais to have it.';
+        }
+        return f;
+      };
+      const host = (id) => {
+        const h = document.createElement('div');
+        h.id = id;
+        document.getElementById('hosts').append(h);
+        return h.attachShadow({ mode: 'open' });
+      };
+
+      host('textarea-host').append(field('shadow-textarea', false));
+      // A shadow root inside another shadow root.
+      const outer = host('nested-host');
+      const inner = document.createElement('div');
+      outer.append(inner);
+      inner.attachShadow({ mode: 'open' }).append(field('shadow-editable', true));
+      // A web component that renders its field after the page has loaded.
+      setTimeout(() => host('late-host').append(field('shadow-late', false)), 1500);
+    </script>
+  </body>
+</html>

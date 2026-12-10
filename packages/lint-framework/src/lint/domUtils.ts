@@ -69,6 +69,25 @@ export function nonEditableAncestor(el: HTMLElement): HTMLElement {
 	return node ?? el.ownerDocument.documentElement;
 }
 
+/** The parent element, stepping out of an open shadow root to its host. */
+export function composedParent(node: Node): Element | null {
+	const parent = node.parentNode;
+	if (parent instanceof ShadowRoot) return parent.host;
+	return parent instanceof Element ? parent : null;
+}
+
+/** The focused element, looking inside open shadow roots (`document.activeElement` stops at the host). */
+export function deepActiveElement(doc: Document = document): Element | null {
+	let active = doc.activeElement;
+	while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+	return active;
+}
+
+/** The node an event started on. `event.target` is retargeted to the host outside a shadow root. */
+export function eventOrigin(event: Event): EventTarget | null {
+	return event.composedPath()[0] ?? event.target;
+}
+
 /**
  * The effective CSS `zoom` of a node: the product of its own and its ancestors' `zoom`. Lengths
  * set on the element are multiplied by it on screen. 1 where the browser lacks `currentCSSZoom`.

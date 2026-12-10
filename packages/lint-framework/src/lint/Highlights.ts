@@ -1,7 +1,7 @@
 import type { VNode } from 'virtual-dom';
 import h from 'virtual-dom/h';
 import type { LintBox } from './Box';
-import { nonEditableAncestor } from './domUtils';
+import { composedParent, nonEditableAncestor } from './domUtils';
 import {
 	getCMRoot,
 	getDraftRoot,
@@ -204,7 +204,7 @@ export default class Highlights {
 	/** Remove the render boxes for sources that aren't attached any longer. */
 	private pruneDetachedSources() {
 		for (const [source, box] of this.renderBoxes.entries()) {
-			if (!document.contains(source)) {
+			if (!source.isConnected) {
 				box.remove();
 				this.renderBoxes.delete(source);
 			}
@@ -289,7 +289,7 @@ export default class Highlights {
 
 	/** Determines which target the render boxes should be attached to.
 	 * Depends on text editor. */
-	private computeRenderTarget(el: SourceElement): HTMLElement {
+	private computeRenderTarget(el: SourceElement): Node {
 		const googleDocsRenderTarget = getGoogleDocsRenderTarget(el);
 		if (googleDocsRenderTarget != null) {
 			return googleDocsRenderTarget;
@@ -322,7 +322,8 @@ export default class Highlights {
 			}
 		}
 
-		return nonEditableAncestor(el.parentElement!);
+		// A field placed directly in a shadow root has no parent element: render beside it there.
+		return el.parentElement ? nonEditableAncestor(el.parentElement) : el.parentNode!;
 	}
 }
 
@@ -388,13 +389,13 @@ function framesEqual(a: FixedFrame | null, b: FixedFrame): boolean {
 }
 
 function getInitialContainingRect(el: HTMLElement): DOMRect | null {
-	let node = el.parentElement;
+	let node = composedParent(el);
 
 	while (node && node.nodeType === 1) {
 		if (isContainingBlock(node)) {
 			return node.getBoundingClientRect();
 		}
-		node = node.parentElement;
+		node = composedParent(node);
 	}
 
 	return null;
